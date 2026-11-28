@@ -49,3 +49,37 @@ func focusWindow() bool {
 	u.NewProc("SetForegroundWindow").Call(hwnd)
 	return true
 }
+
+var fsSaved struct {
+	on    bool
+	style uintptr
+	rect  [4]int32
+}
+
+// toggleWinFullscreen переключает окно лаунчера в полноэкранный режим без рамки (и обратно). Возвращает новое состояние.
+func toggleWinFullscreen() bool {
+	u := syscall.NewLazyDLL("user32.dll")
+	title, _ := syscall.UTF16PtrFromString(winTitle)
+	hwnd, _, _ := u.NewProc("FindWindowW").Call(0, uintptr(unsafe.Pointer(title)))
+	if hwnd == 0 {
+		return false
+	}
+	const gwlStyle = ^uintptr(15) // -16
+	getL, setL, setPos := u.NewProc("GetWindowLongPtrW"), u.NewProc("SetWindowLongPtrW"), u.NewProc("SetWindowPos")
+	if !fsSaved.on {
+		fsSaved.style, _, _ = getL.Call(hwnd, gwlStyle)
+		u.NewProc("GetWindowRect").Call(hwnd, uintptr(unsafe.Pointer(&fsSaved.rect)))
+		u.NewProc("ShowWindow").Call(hwnd, 9)
+		setL.Call(hwnd, gwlStyle, fsSaved.style&^0x00CF0000&^0x00040000)
+		w, _, _ := u.NewProc("GetSystemMetrics").Call(0)
+		h, _, _ := u.NewProc("GetSystemMetrics").Call(1)
+		setPos.Call(hwnd, 0, 0, 0, w, h, 0x0020|0x0040) // SWP_FRAMECHANGED|SWP_SHOWWINDOW
+		fsSaved.on = true
+	} else {
+		setL.Call(hwnd, gwlStyle, fsSaved.style)
+		r := fsSaved.rect
+		setPos.Call(hwnd, 0, uintptr(r[0]), uintptr(r[1]), uintptr(r[2]-r[0]), uintptr(r[3]-r[1]), 0x0020|0x0040)
+		fsSaved.on = false
+	}
+	return fsSaved.on
+}

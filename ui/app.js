@@ -510,6 +510,7 @@ PAGES.settings = () => {
         curCustom() ? h("button", { class: "btn dng", onclick: async () => { const l = s.cThemes.filter((_, i) => i !== s.cSel); await save({ cThemes: l, cSel: -1 }); applyTheme(); renderPage(); } }, t("Удалить", "Delete")) : null),
       row(t("Меню", "Menu"), t("Боковое — панель иконок слева, раскрывается при наведении. Нижнее — панель по центру внизу.", "Side — an icon rail on the left that expands on hover. Bottom — a dock in the centre."),
         seg([["bottom", t("Нижнее", "Bottom")], ["side", t("Боковое", "Side")]], s.menuType, async v => { await save({ menuType: v }); buildMenus(); renderPage(); })),
+      row(t("Лаунчер на весь экран", "Launcher fullscreen"), t("Также переключается клавишей F11.", "Also toggled with F11."), h("button", { class: "btn", onclick: () => api("window/fullscreen", {}).catch(() => {}) }, t("Переключить", "Toggle"))),
       row(t("Анимированный фон", "Animated background"), null, sw(s.aurora, async v => { await save({ aurora: v }); applyTheme(); })),
       row(t("Язык", "Language"), null, seg([["ru", "Русский"], ["en", "English"]], s.lang, async v => { await save({ lang: v }); relang(); }))));
   }
@@ -1192,7 +1193,7 @@ async function init() {
   $("#verArrow").onclick = () => toggleVerPopup();
   document.addEventListener("mousedown", e => { if (!e.target.closest(".vrow")) toggleVerPopup(false); });
   $("#verLabel").onclick = () => { if (S.update) modal(t("Обновить лаунчер?", "Update the launcher?"), h("p", null, t("Новая версия ", "New version ") + S.update + t(". Лаунчер скачает её, заменит файл и перезапустится.", ". The launcher will download it, replace itself and restart.")), [{ text: t("Позже", "Later") }, { text: t("Обновить", "Update"), cls: "pri", fn: applyUpdate }]); };
-  document.addEventListener("keydown", e => { if (e.key === "Escape") { if (!$("#modalLayer").classList.contains("hidden")) { $("#modalLayer").classList.add("hidden"); $("#modalLayer").innerHTML = ""; } else if (page) closePage(); } });
+  document.addEventListener("keydown", e => { if (e.key === "F11") { e.preventDefault(); api("window/fullscreen", {}).catch(() => {}); return; } if (e.key === "Escape") { if (!$("#modalLayer").classList.contains("hidden")) { $("#modalLayer").classList.add("hidden"); $("#modalLayer").innerHTML = ""; } else if (page) closePage(); } });
   document.addEventListener("contextmenu", e => { if (!e.target.closest("#logText,input")) e.preventDefault(); });
   let fails = 0;
   setInterval(() => api("ping").then(() => { fails = 0; }).catch(() => { if (++fails >= 4) { try { window.close(); } catch (e) {} } }), 4000);

@@ -276,6 +276,9 @@ func (a *App) ztRoutes(mux *http.ServeMux) {
 		}
 		jw(w, map[string]any{"ok": true})
 	})
+	a.api(mux, "/api/window/fullscreen", func(w http.ResponseWriter, r *http.Request) {
+		jw(w, map[string]any{"on": toggleWinFullscreen()})
+	})
 	// главный переключатель: включить = войти во все сохранённые сети, выключить = выйти из них
 	a.api(mux, "/api/zt/toggle", func(w http.ResponseWriter, r *http.Request) {
 		var b struct{ On bool }

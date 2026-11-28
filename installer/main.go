@@ -77,10 +77,10 @@ func pfDir() string {
 
 func installDir() string { return pfDir() }
 
-func regKeyFor(string) string { return `HKLM\` + regSub }
+func regKeyFor(string) string { return `HKCU\` + regSub }
 
 func shortcutDirs(string) string {
-	return `@([Environment]::GetFolderPath('CommonDesktopDirectory'),[Environment]::GetFolderPath('CommonPrograms'))`
+	return `@([Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('Programs'))`
 }
 
 func zeroTierPresent() bool {

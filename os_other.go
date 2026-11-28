@@ -44,3 +44,4 @@ func killTree(pid int) {
 func (a *App) runNative(url string) bool { return false }
 
 func focusWindow() bool { return false }
+func toggleWinFullscreen() bool { return false }
