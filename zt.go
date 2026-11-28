@@ -286,6 +286,9 @@ func (a *App) ztRoutes(mux *http.ServeMux) {
 			Err string `json:"err,omitempty"`
 		}
 		bases := modrinthBases(s)
+		// для диагностики: v3 того же API и CDN, откуда скачиваются файлы
+		extra := []string{"https://api.modrinth.com/v3", "https://cdn.modrinth.com", "https://launcher-meta.modrinth.com"}
+		bases = append(bases, extra...)
 		out := make([]row, len(bases))
 		var wg sync.WaitGroup
 		for i, b := range bases {
@@ -295,7 +298,15 @@ func (a *App) ztRoutes(mux *http.ServeMux) {
 				ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 				defer cancel()
 				t0 := time.Now()
-				resp, err := httpGet(ctx, b+"/tag/loader")
+				path := "/tag/loader"
+				if strings.Contains(b, "cdn.") || strings.Contains(b, "launcher-meta.") {
+					path = "/"
+				}
+				resp, err := httpGet(ctx, b+path)
+				if err != nil && strings.HasPrefix(err.Error(), "HTTP ") {
+					out[i] = row{URL: b, OK: true, Ms: time.Since(t0).Milliseconds(), Err: "сервер отвечает (" + strings.SplitN(err.Error(), ":", 2)[0] + ")"}
+					return
+				}
 				out[i] = row{URL: b, Ms: time.Since(t0).Milliseconds()}
 				if err != nil {
 					out[i].Err = shortErr(err)
