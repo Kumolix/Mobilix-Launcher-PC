@@ -38,11 +38,9 @@ func modrinthBases(s Settings) []string {
 		}
 		out = append(out, u)
 	}
-	// зеркало — только если включена настройка «Зеркала загрузки»
-	if s.Mirrors {
-		add(s.MirrorAPI)
-		add(defaultMirrorAPI)
-	}
+	// как в мобильном лаунчере: сначала прокси-зеркало, затем официальный API (запрашиваются одновременно)
+	add(s.MirrorAPI)
+	add(defaultMirrorAPI)
 	add(modrinthOfficial)
 	add("https://staging-api.modrinth.com/v2") // официальный тестовый API на других адресах
 	return out
