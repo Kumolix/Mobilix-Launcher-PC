@@ -64,45 +64,65 @@ func mrGet(ctx context.Context, s Settings, path string, v any) error {
 		return json.Unmarshal(c.b, v)
 	}
 	mrCacheMu.Unlock()
-	rctx, cancel := context.WithTimeout(ctx, 25*time.Second)
-	defer cancel()
 	type res struct {
-		b   []byte
-		err error
+		base string
+		b    []byte
+		err  error
 	}
-	ch := make(chan res, len(bases))
-	for _, b := range bases {
-		go func(b string) {
-			resp, err := httpGet(rctx, b+path)
-			if err != nil {
-				ch <- res{nil, err}
-				return
-			}
-			defer resp.Body.Close()
-			bb, err := io.ReadAll(resp.Body)
-			ch <- res{bb, err}
-		}(b)
-	}
-	var last error
-	for range bases {
-		r := <-ch
-		if r.err == nil && json.Valid(r.b) {
-			mrCacheMu.Lock()
-			if len(mrCache) > 200 {
-				mrCache = map[string]mrCached{}
-			}
-			mrCache[path] = mrCached{time.Now(), r.b}
-			mrCacheMu.Unlock()
-			return json.Unmarshal(r.b, v)
+	var errs []string
+	// до трёх кругов: на каждом опрашиваются все адреса сразу, берётся первый корректный ответ
+	for round := 0; round < 3; round++ {
+		if ctx.Err() != nil {
+			break
 		}
-		if r.err != nil {
-			last = r.err
+		rctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		ch := make(chan res, len(bases))
+		for _, b := range bases {
+			go func(b string) {
+				resp, err := httpGet(rctx, b+path)
+				if err != nil {
+					ch <- res{b, nil, err}
+					return
+				}
+				defer resp.Body.Close()
+				bb, err := io.ReadAll(resp.Body)
+				if err == nil && !json.Valid(bb) {
+					err = errors.New("ответ не JSON")
+				}
+				ch <- res{b, bb, err}
+			}(b)
 		}
+		errs = errs[:0]
+		for range bases {
+			r := <-ch
+			if r.err == nil {
+				cancel()
+				mrCacheMu.Lock()
+				if len(mrCache) > 200 {
+					mrCache = map[string]mrCached{}
+				}
+				mrCache[path] = mrCached{time.Now(), r.b}
+				mrCacheMu.Unlock()
+				return json.Unmarshal(r.b, v)
+			}
+			errs = append(errs, strings.TrimPrefix(strings.TrimPrefix(r.base, "https://"), "http://")+": "+shortErr(r.err))
+		}
+		cancel()
+		time.Sleep(700 * time.Millisecond)
 	}
-	if last == nil {
-		last = errors.New("bad response")
+	if len(errs) == 0 {
+		errs = []string{"нет ответа"}
 	}
-	return last
+	return errors.New(strings.Join(errs, "; "))
+}
+
+// shortErr убирает из сетевой ошибки длинный URL запроса.
+func shortErr(err error) string {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
+	}
+	return err.Error()
 }
 
 func getJSONNoMirror(ctx context.Context, u string, v any) error {

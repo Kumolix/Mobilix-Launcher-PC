@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -275,6 +276,37 @@ func (a *App) ztRoutes(mux *http.ServeMux) {
 			})
 		}
 		jw(w, map[string]any{"ok": true})
+	})
+	a.api(mux, "/api/modrinth/check", func(w http.ResponseWriter, r *http.Request) {
+		s := a.settings()
+		type row struct {
+			URL string `json:"url"`
+			OK  bool   `json:"ok"`
+			Ms  int64  `json:"ms"`
+			Err string `json:"err,omitempty"`
+		}
+		bases := modrinthBases(s)
+		out := make([]row, len(bases))
+		var wg sync.WaitGroup
+		for i, b := range bases {
+			wg.Add(1)
+			go func(i int, b string) {
+				defer wg.Done()
+				ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+				defer cancel()
+				t0 := time.Now()
+				resp, err := httpGet(ctx, b+"/tag/loader")
+				out[i] = row{URL: b, Ms: time.Since(t0).Milliseconds()}
+				if err != nil {
+					out[i].Err = shortErr(err)
+					return
+				}
+				resp.Body.Close()
+				out[i].OK = true
+			}(i, b)
+		}
+		wg.Wait()
+		jw(w, out)
 	})
 	a.api(mux, "/api/window/fullscreen", func(w http.ResponseWriter, r *http.Request) {
 		jw(w, map[string]any{"on": toggleWinFullscreen()})

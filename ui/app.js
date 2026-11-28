@@ -37,7 +37,7 @@ function toast(msg) {
   document.querySelectorAll("#toast").forEach(x => x.remove());
   const x = h("div", { id: "toast" }, msg);
   document.body.append(x);
-  clearTimeout(toastT); toastT = setTimeout(() => x.remove(), 3600);
+  clearTimeout(toastT); toastT = setTimeout(() => x.remove(), 3600 + msg.length * 40);
 }
 
 // ---------- оформление ----------
@@ -547,7 +547,8 @@ PAGES.settings = () => {
     const thr = h("input", { type: "range", min: 1, max: 16, step: 1, value: s.threads, onchange: () => save({ threads: +thr.value }) });
     out.push(plain(
       row(t("Зеркала загрузки", "Download mirrors"), t("Если основной сервер недоступен, файлы качаются через зеркала (BMCLAPI).", "If the main server is unreachable, files are fetched through mirrors (BMCLAPI)."), sw(s.mirrors, v => save({ mirrors: v }))),
-      row(t("Зеркало API Modrinth", "Modrinth API mirror"), t("Пробуется первым, затем официальный API.", "Tried first, then the official API."), api2),
+      row(t("Зеркало API Modrinth", "Modrinth API mirror"), t("Опрашивается вместе с официальным API; при сбое — повтор.", "Queried together with the official API; retried on failure."),
+        api2, h("button", { class: "btn", onclick: async e => { const b = e.target; b.disabled = true; b.textContent = "…"; try { const r = await api("modrinth/check", {}); toast(r.map(x => (x.ok ? "✓ " : "✗ ") + x.url.replace("https://", "") + (x.ok ? " " + x.ms + " мс" : " — " + x.err)).join("\n")); } catch (er) { toast(er.message); } b.disabled = false; b.textContent = t("Проверить", "Check"); } }, t("Проверить", "Check"))),
       row(t("Источник каталога", "Catalog source"), S.cf ? null : t("CurseForge недоступен в этой сборке.", "CurseForge is not available in this build."), seg([["modrinth", "Modrinth"], ["curseforge", "CurseForge"]], s.modSource, v => save({ modSource: v }))),
       row(t("Потоки загрузки", "Download threads"), null, thr)));
   }
