@@ -26,10 +26,23 @@ var typeDirs = map[string]string{"mod": "mods", "resourcepack": "resourcepacks",
 
 func modrinthBases(s Settings) []string {
 	var out []string
-	if s.Mirrors && s.MirrorAPI != "" {
-		out = append(out, strings.TrimRight(s.MirrorAPI, "/"))
+	add := func(u string) {
+		u = strings.TrimRight(strings.TrimSpace(u), "/")
+		if u == "" {
+			return
+		}
+		for _, x := range out {
+			if x == u {
+				return
+			}
+		}
+		out = append(out, u)
 	}
-	return append(out, modrinthOfficial)
+	// зеркало всегда есть как запасной путь: официальный API часто недоступен
+	add(s.MirrorAPI)
+	add(defaultMirrorAPI)
+	add(modrinthOfficial)
+	return out
 }
 
 var (

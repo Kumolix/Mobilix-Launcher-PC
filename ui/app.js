@@ -729,9 +729,12 @@ function installModal(mc, forBuild, onPick) {
   const info = h("p", { class: "note" });
   async function drawLoader() {
     box.innerHTML = "";
-    box.append(h("div", { class: "seg", style: "flex-wrap:wrap" }, LOADERS.map(([id, nm]) => h("button", { class: id === loader ? "on" : "", onclick: () => { loader = id; lv = ""; drawLoader(); } }, nm))));
+    const cx = mc === "1.21.3" && !forBuild, cxOn = cx && loader === "vanilla" && S.settings.corelix;
+    const chips = LOADERS.map(([id, nm]) => h("button", { class: id === loader && !(id === "vanilla" && cxOn) ? "on" : "", onclick: async () => { loader = id; lv = ""; if (cx) await save({ corelix: false }); drawLoader(); } }, nm));
+    if (cx) chips.splice(1, 0, h("button", { class: cxOn ? "on" : "", onclick: async () => { loader = "vanilla"; lv = ""; await save({ corelix: true }); drawLoader(); } }, "Corelix"));
+    box.append(h("div", { class: "seg", style: "flex-wrap:wrap" }, chips));
     sel.innerHTML = ""; info.textContent = "";
-    if (loader === "vanilla") { sel.classList.add("hidden"); if (S.settings.corelix && mc === "1.21.3") info.textContent = t("Для этой версии будет подключён Corelix.", "Corelix will be used for this version."); return; }
+    if (loader === "vanilla") { sel.classList.add("hidden"); if (cxOn) info.textContent = t("Corelix — оптимизирующее ядро, работает на чистой Vanilla 1.21.3.", "Corelix — optimising core, runs on plain Vanilla 1.21.3."); else if (!cx && S.settings.corelix && mc === "1.21.3") info.textContent = t("Для этой версии будет подключён Corelix.", "Corelix will be used for this version."); return; }
     sel.classList.remove("hidden");
     sel.append(h("option", { value: "" }, t("Загрузка списка…", "Loading list…")));
     try {

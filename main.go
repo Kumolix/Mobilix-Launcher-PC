@@ -25,7 +25,7 @@ import (
 //go:embed ui
 var uiFS embed.FS
 
-const appVersion = "1.1.8"
+const appVersion = "1.1.9"
 const fixedPort = 52871
 
 func itoa(n int) string { return strconv.Itoa(n) }
@@ -89,7 +89,7 @@ type Settings struct {
 	ZtApi       string   `json:"ztApi"`    // токен ZeroTier Central (my.zerotier.com → Account → API Access Tokens)
 	JoinIP      string   `json:"joinIP"`   // последний адрес «Подключиться по IP»
 	JoinNext    bool     `json:"joinNext"` // следующий запуск сразу заходит на сервер JoinIP
-	FxOn        bool     `json:"fxOn"` // праздничные эффекты
+	FxOn        bool     `json:"fxOn"`     // праздничные эффекты
 }
 
 const defaultMirrorAPI = "https://api.modrinth.black/v2"
