@@ -38,9 +38,11 @@ func modrinthBases(s Settings) []string {
 		}
 		out = append(out, u)
 	}
-	// зеркало всегда есть как запасной путь: официальный API часто недоступен
-	add(s.MirrorAPI)
-	add(defaultMirrorAPI)
+	// зеркало — только если включена настройка «Зеркала загрузки»
+	if s.Mirrors {
+		add(s.MirrorAPI)
+		add(defaultMirrorAPI)
+	}
 	add(modrinthOfficial)
 	add("https://staging-api.modrinth.com/v2") // официальный тестовый API на других адресах
 	return out
