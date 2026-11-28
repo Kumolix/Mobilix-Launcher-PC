@@ -30,7 +30,7 @@ import (
 
 var httpc = &http.Client{Timeout: 0, Transport: &http.Transport{
 	Proxy:                 http.ProxyFromEnvironment,
-	DialContext:           (&net.Dialer{Timeout: 20 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	DialContext:           dialFallbackDNS,
 	TLSHandshakeTimeout:   40 * time.Second,
 	ResponseHeaderTimeout: 60 * time.Second,
 	IdleConnTimeout:       60 * time.Second,
@@ -1104,4 +1104,36 @@ func gameJava(java string) string {
 		return w
 	}
 	return java
+}
+
+// dialFallbackDNS: обычное соединение; если системный DNS не знает хост (провайдер/фильтр), адрес берётся у публичных DNS-серверов.
+func dialFallbackDNS(ctx context.Context, network, addr string) (net.Conn, error) {
+	d := &net.Dialer{Timeout: 20 * time.Second, KeepAlive: 30 * time.Second}
+	c, err := d.DialContext(ctx, network, addr)
+	if err == nil {
+		return c, nil
+	}
+	var de *net.DNSError
+	if !errors.As(err, &de) {
+		return nil, err
+	}
+	host, port, e := net.SplitHostPort(addr)
+	if e != nil {
+		return nil, err
+	}
+	for _, srv := range []string{"77.88.8.8:53", "8.8.8.8:53", "1.1.1.1:53"} {
+		r := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{Timeout: 4 * time.Second}).DialContext(ctx, "udp", srv)
+		}}
+		ips, e := r.LookupHost(ctx, host)
+		if e != nil {
+			continue
+		}
+		for _, ip := range ips {
+			if c, e := d.DialContext(ctx, network, net.JoinHostPort(ip, port)); e == nil {
+				return c, nil
+			}
+		}
+	}
+	return nil, err
 }
