@@ -17,6 +17,8 @@ import (
 	"time"
 )
 
+const mcimModrinth = "https://mod.mcimirror.top/modrinth/v2"
+
 const modrinthOfficial = "https://api.modrinth.com/v2"
 
 // cfKey подставляется при сборке: -ldflags "-X main.cfKey=...". В репозитории ключа нет.
@@ -41,6 +43,7 @@ func modrinthBases(s Settings) []string {
 	// как в мобильном лаунчере: сначала прокси-зеркало, затем официальный API (запрашиваются одновременно)
 	add(s.MirrorAPI)
 	add(defaultMirrorAPI)
+	add(mcimModrinth) // MCIM — публичное зеркало API Modrinth (его используют HMCL и PCL)
 	add(modrinthOfficial)
 	add("https://staging-api.modrinth.com/v2") // официальный тестовый API на других адресах
 	return out

@@ -64,6 +64,7 @@ func mirrorsFor(u string) []string {
 		{"https://maven.minecraftforge.net/", m + "/maven/"},
 		{"https://maven.fabricmc.net/", m + "/maven/"},
 		{"https://meta.fabricmc.net/", m + "/fabric-meta/"},
+		{"https://cdn.modrinth.com/", "https://mod.mcimirror.top/"},
 	} {
 		if strings.HasPrefix(u, r.from) {
 			return []string{r.to + strings.TrimPrefix(u, r.from)}
