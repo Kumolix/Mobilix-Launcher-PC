@@ -42,6 +42,7 @@ func modrinthBases(s Settings) []string {
 	add(s.MirrorAPI)
 	add(defaultMirrorAPI)
 	add(modrinthOfficial)
+	add("https://staging-api.modrinth.com/v2") // официальный тестовый API на других адресах
 	return out
 }
 
