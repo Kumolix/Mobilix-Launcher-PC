@@ -15,6 +15,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1135,5 +1136,47 @@ func dialFallbackDNS(ctx context.Context, network, addr string) (net.Conn, error
 			}
 		}
 	}
+	// DNS по UDP может быть перехвачен — пробуем DNS-over-HTTPS (по IP, без обращения к системному DNS)
+	for _, ip := range dohLookup(ctx, host) {
+		if c, e := d.DialContext(ctx, network, net.JoinHostPort(ip, port)); e == nil {
+			return c, nil
+		}
+	}
 	return nil, err
+}
+
+var dohClient = &http.Client{Timeout: 8 * time.Second, Transport: &http.Transport{
+	DialContext: (&net.Dialer{Timeout: 5 * time.Second}).DialContext, TLSHandshakeTimeout: 5 * time.Second,
+}}
+
+func dohLookup(ctx context.Context, host string) []string {
+	for _, srv := range []string{"https://1.1.1.1/dns-query", "https://8.8.8.8/resolve"} {
+		req, err := http.NewRequestWithContext(ctx, "GET", srv+"?type=A&name="+url.QueryEscape(host), nil)
+		if err != nil {
+			continue
+		}
+		req.Header.Set("Accept", "application/dns-json")
+		resp, err := dohClient.Do(req)
+		if err != nil {
+			continue
+		}
+		var r struct {
+			Answer []struct {
+				Type int    `json:"type"`
+				Data string `json:"data"`
+			}
+		}
+		err = json.NewDecoder(resp.Body).Decode(&r)
+		resp.Body.Close()
+		var out []string
+		for _, a := range r.Answer {
+			if a.Type == 1 && err == nil {
+				out = append(out, a.Data)
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	return nil
 }
