@@ -172,6 +172,9 @@ func (a *App) launch(ctx context.Context, v *Version, s Settings, e Eff, java st
 	full := append(append(append(args, jvm...), mainClass), game...)
 	a.lg.add("[Mobilix] Java: " + java)
 	a.lg.add("[Mobilix] " + a.tr("Папка игры: ", "Game folder: ") + gdir)
+	if preferDiscreteGPU(gameJava(java)) {
+		a.lg.add("[Mobilix] " + a.tr("Java назначена на производительную видеокарту (настройки графики Windows)", "Java set to the high-performance GPU (Windows graphics settings)"))
+	}
 	cmd := exec.Command(gameJava(java), full...)
 	cmd.Dir = gdir
 	hideWindow(cmd)

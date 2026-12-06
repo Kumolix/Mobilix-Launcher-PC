@@ -54,3 +54,18 @@ func killTree(pid int) {
 	hideWindow(c)
 	_ = c.Run()
 }
+
+// preferDiscreteGPU просит Windows запускать Java на производительной видеокарте (настройки графики Windows).
+// На ноутбуках с двумя видеокартами javaw по умолчанию часто попадает на встроенную — отсюда ~30 FPS.
+// Уже заданное пользователем значение не трогаем.
+func preferDiscreteGPU(exe string) bool {
+	const key = `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`
+	q := exec.Command("reg", "query", key, "/v", exe)
+	hideWindow(q)
+	if q.Run() == nil {
+		return false
+	}
+	c := exec.Command("reg", "add", key, "/v", exe, "/t", "REG_SZ", "/d", "GpuPreference=2;", "/f")
+	hideWindow(c)
+	return c.Run() == nil
+}

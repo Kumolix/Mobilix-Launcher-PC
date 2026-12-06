@@ -45,3 +45,4 @@ func (a *App) runNative(url string) bool { return false }
 
 func focusWindow() bool { return false }
 func toggleWinFullscreen() bool { return false }
+func preferDiscreteGPU(exe string) bool { return false }
