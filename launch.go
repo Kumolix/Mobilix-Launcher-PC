@@ -171,6 +171,21 @@ func (a *App) launch(ctx context.Context, v *Version, s Settings, e Eff, java st
 	}
 	full := append(append(append(args, jvm...), mainClass), game...)
 	a.lg.add("[Mobilix] Java: " + java)
+	// аргументы JVM для диагностики (classpath и токен не выводим)
+	var dbg []string
+	for i := 0; i < len(args)+len(jvm); i++ {
+		var x string
+		if i < len(args) {
+			x = args[i]
+		} else {
+			x = jvm[i-len(args)]
+		}
+		if len(x) > 160 || x == repl["classpath"] {
+			x = x[:min(len(x), 60)] + "…"
+		}
+		dbg = append(dbg, x)
+	}
+	a.lg.add("[Mobilix] JVM: " + strings.Join(dbg, " ") + " " + mainClass)
 	a.lg.add("[Mobilix] " + a.tr("Папка игры: ", "Game folder: ") + gdir)
 	if preferDiscreteGPU(gameJava(java)) {
 		a.lg.add("[Mobilix] " + a.tr("Java назначена на производительную видеокарту (настройки графики Windows)", "Java set to the high-performance GPU (Windows graphics settings)"))
