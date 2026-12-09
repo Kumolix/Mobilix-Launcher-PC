@@ -816,7 +816,9 @@ func javaName() string {
 	return "java"
 }
 
-func (a *App) findJava(req int, s Settings) string {
+func (a *App) findJava(req int, s Settings) string { return a.findJavaX(req, s, false) }
+
+func (a *App) findJavaX(req int, s Settings, loose bool) string {
 	if s.JavaPath != "" {
 		if st, err := os.Stat(s.JavaPath); err == nil {
 			p := s.JavaPath
@@ -850,9 +852,18 @@ func (a *App) findJava(req int, s Settings) string {
 			c = append(c, m...)
 		}
 	}
+	// Нужна именно запрошенная версия: на более новой Java (например 25 вместо 17) старые Minecraft/Forge
+	// с LWJGL 3.3.1 уходят в медленный путь (~30 FPS). Более новая берётся лишь как запасная (findJavaAny).
 	for _, p := range c {
-		if javaOK(req, javaMajor(p)) {
+		if javaMajor(p) == req {
 			return p
+		}
+	}
+	if loose {
+		for _, p := range c {
+			if javaOK(req, javaMajor(p)) {
+				return p
+			}
 		}
 	}
 	return ""
@@ -866,7 +877,18 @@ func (a *App) ensureJava(ctx context.Context, req int, s Settings) (string, erro
 		return p, nil
 	}
 	if runtime.GOOS != "windows" && runtime.GOOS != "linux" {
+		if p := a.findJavaX(req, s, true); p != "" {
+			return p, nil
+		}
 		return "", fmt.Errorf("Java %d not found", req)
+	}
+	// без интернета лучше запуститься на более новой Java, чем не запуститься совсем
+	fallback := func(err error) (string, error) {
+		if p := a.findJavaX(req, s, true); p != "" {
+			a.lg.add(fmt.Sprintf("[Mobilix] "+a.tr("Java %d скачать не удалось, используется более новая: %s", "Could not download Java %d, using a newer one: %s"), req, p))
+			return p, nil
+		}
+		return "", err
 	}
 	a.lg.add(fmt.Sprintf("[Mobilix] "+a.tr("Скачиваю Java %d (Eclipse Temurin)…", "Downloading Java %d (Eclipse Temurin)…"), req))
 	osn, ext := "windows", "zip"
@@ -876,7 +898,7 @@ func (a *App) ensureJava(ctx context.Context, req int, s Settings) (string, erro
 	u := fmt.Sprintf("https://api.adoptium.net/v3/binary/latest/%d/ga/%s/x64/jre/hotspot/normal/eclipse", req, osn)
 	resp, err := httpGet(ctx, u)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", a.tr("не удалось скачать Java", "could not download Java"), err)
+		return fallback(fmt.Errorf("%s: %w", a.tr("не удалось скачать Java", "could not download Java"), err))
 	}
 	defer resp.Body.Close()
 	tmp := a.path("cache", fmt.Sprintf("jre-%d.%s", req, ext))
