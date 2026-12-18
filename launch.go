@@ -203,6 +203,7 @@ func (a *App) launch(ctx context.Context, v *Version, s Settings, e Eff, java st
 	a.gameCmd = cmd
 	a.gmu.Unlock()
 	a.lg.add("[Mobilix] " + a.tr("Игра запущена", "Game started"))
+	statsEnd := a.statsBegin(e.MC, e.Loader)
 	go func() {
 		sc := bufio.NewScanner(stdout)
 		sc.Buffer(make([]byte, 64*1024), 1<<20)
@@ -210,6 +211,7 @@ func (a *App) launch(ctx context.Context, v *Version, s Settings, e Eff, java st
 			a.lg.add(sc.Text())
 		}
 		err := cmd.Wait()
+		statsEnd()
 		code := 0
 		if err != nil {
 			var ee *exec.ExitError

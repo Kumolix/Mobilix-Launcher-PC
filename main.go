@@ -102,6 +102,8 @@ func defaultSettings() Settings {
 }
 
 type App struct {
+	stMu    sync.Mutex
+	stats   *statsStore
 	dataDir string
 	token   string
 	port    int
@@ -412,6 +414,16 @@ func (a *App) routes() http.Handler {
 		openURL(b.URL)
 		jw(w, map[string]any{"ok": true})
 	})
+	a.api(mux, "/api/stats", func(w http.ResponseWriter, r *http.Request) {
+		st := a.statsLoad()
+		st.mu.Lock()
+		d := st.d
+		d.Sessions = append([]statSess{}, st.d.Sessions...)
+		st.mu.Unlock()
+		jw(w, statsAggregate(d, time.Now()))
+	})
+	a.api(mux, "/api/discover", a.hDiscover)
+	a.api(mux, "/api/save/png", a.hSavePNG)
 	a.api(mux, "/api/exit", func(w http.ResponseWriter, r *http.Request) {
 		jw(w, map[string]any{"ok": true})
 		go func() { time.Sleep(250 * time.Millisecond); a.shutdown() }()

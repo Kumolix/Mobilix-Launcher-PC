@@ -2,6 +2,7 @@
 // ---------- базовое ----------
 const KEY = new URLSearchParams(location.search).get("k") || sessionStorage.getItem("k") || "";
 try { const fxp = new URLSearchParams(location.search).get("fx"); if (fxp) sessionStorage.setItem("fxForce", fxp); } catch (e) {}
+try { if (new URLSearchParams(location.search).get("wrap") === "1") sessionStorage.setItem("wrapForce", "1"); } catch (e) {}
 try { sessionStorage.setItem("k", KEY); history.replaceState(null, "", location.pathname); } catch (e) {}
 const $ = s => document.querySelector(s);
 let S = null;                       // состояние с сервера
@@ -216,7 +217,7 @@ function pollSoon() { clearTimeout(pollT); pollT = setTimeout(poll, 200); }
 async function poll() {
   try {
     STATUS = await api("status");
-    if ((STATUS.update || "") !== (S.update || "")) { S.update = STATUS.update || ""; renderChrome(); if (page === "upd" || page === "settings") renderPage(); }
+    if ((STATUS.update || "") !== (S.update || "")) { S.update = STATUS.update || ""; renderChrome(); renderTiles(); if (page === "upd" || page === "settings") renderPage(); }
     if (wasBusy && !STATUS.busy) {
       const st = await api("state"); S.installed = st.installed; S.settings = st.settings;
       renderChrome();
@@ -330,7 +331,7 @@ function chooseLang() {
     ["ru", "en"].map(l => h("button", { class: l === cur ? "on" : "", onclick: async () => { await save({ lang: l }); $("#modalLayer").classList.add("hidden"); relang(); } }, l === "ru" ? "Русский" : "English"))), [{ text: t("Закрыть", "Close") }]);
 }
 
-function relang() { document.documentElement.lang = S.settings.lang; buildMenus(); renderChrome(); if (page) renderPage(); }
+function relang() { document.documentElement.lang = S.settings.lang; buildMenus(); renderChrome(); renderTiles(); loadStats(); renderDisc(); if (page) renderPage(); }
 
 // ---------- скин ----------
 let skinTok = 0;
@@ -1036,8 +1037,7 @@ PAGES.net = () => {
   out.push(plain(
     row(ZT.running ? (ZT.online ? "● " + t("Узел ZeroTier в сети", "ZeroTier node online") : "… " + t("Узел подключается", "Node is connecting")) : "○ " + t("ZeroTier One не запущен", "ZeroTier One is not running"),
       ZT.running ? t("ID вашего узла: ", "Your node ID: ") + ZT.address : t("Запустите ZeroTier One (служба или значок в трее).", "Start ZeroTier One (the service or the tray icon)."),
-      h("button", { class: "btn", onclick: () => ztRefresh(true) }, t("Обновить", "Refresh"))),
-    row(t("Кнопка на главном экране", "Button on the main screen"), t("Быстрое включение сохранённых сетей рядом со скином.", "Quickly switch saved networks on/off next to the skin."), sw(s.ztButton, async v => { await save({ ztButton: v }); renderFxBtns(); }))));
+      h("button", { class: "btn", onclick: () => ztRefresh(true) }, t("Обновить", "Refresh")))));
   const id = h("input", { type: "text", placeholder: t("ID сети (16 символов)", "Network ID (16 characters)"), maxlength: 16, spellcheck: "false", style: "width:210px" });
   const nm = h("input", { type: "text", placeholder: t("Название", "Name"), maxlength: 24, style: "width:150px" });
   out.push(plain(row(t("Добавить сеть", "Add a network"), t("ID создаёт хозяин сети на my.zerotier.com. После входа хозяин должен разрешить ваш узел.", "The network owner creates the ID on my.zerotier.com. After joining, the owner must authorise your node."),
@@ -1123,13 +1123,12 @@ function renderFxBtns() {
     const pal = FX_PAL[sn][nm]; pal.__fx = 1; fb.append(pixIcon(nm, pal, 3));
     fb.onclick = async () => { await save({ fxOn: !s.fxOn }); renderFxBtns(); fxStart(); };
   }
-  renderZt();
+  renderZt(); renderWrapBtn();
 }
 
 function renderZt() {
   const s = S.settings, box = $("#ztPanel"), pw = $("#ztPower"), jn = $("#ztJoin");
-  box.classList.toggle("hidden", !s.ztButton);
-  if (!s.ztButton) return;
+  box.classList.remove("hidden"); // ZeroTier всегда на главном экране: другого способа его скачать и включить нет
   pw.classList.toggle("on", !!s.ztOn);
   pw.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 3v9"/><path d="M6.4 6.9a8 8 0 1 0 11.2 0"/></svg>';
   pw.title = s.ztOn ? t("ZeroTier включён — нажмите, чтобы выключить", "ZeroTier is on — click to turn off") : t("Включить ZeroTier", "Turn ZeroTier on");
@@ -1168,6 +1167,160 @@ PAGES.social = () => {
   ];
 };
 
+
+// ---------- статистика, подборка Modrinth, плитки, «Итоги» ----------
+const fmtDur = sec => {
+  const m = Math.floor(sec / 60), hh = Math.floor(m / 60);
+  if (hh >= 100) return hh + " " + t("ч", "h");
+  if (hh > 0) return hh + " " + t("ч", "h") + " " + (m % 60) + " " + t("мин", "min");
+  return m + " " + t("мин", "min");
+};
+const fmtDate = ts => new Date(ts * 1000).toLocaleDateString(S && S.settings.lang === "en" ? "en-GB" : "ru-RU", { day: "numeric", month: "long" });
+let STAT = null;
+async function loadStats() {
+  try { STAT = await api("stats"); } catch (e) { return; }
+  const box = $("#statTop");
+  box.classList.remove("hidden"); box.innerHTML = "";
+  box.append(
+    h("div", { class: "sv" }, h("b", null, fmtDur(STAT.totalSec)), h("span", null, t("ВСЕГО В ИГРЕ", "TOTAL PLAYTIME"))),
+    h("div", { class: "sv" }, h("b", null, fmtDur(STAT.last14Sec)), h("span", null, t("ЗА 2 НЕДЕЛИ", "LAST 2 WEEKS"))));
+}
+
+const reducedMotion = () => (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) || !S.settings.aurora;
+let DISC = [], discTimer = 0, discPos = 0, discSig = "";
+const TYPE_RU = { mod: ["Мод", "Mod"], resourcepack: ["Ресурспак", "Resource pack"], shader: ["Шейдер", "Shader"] };
+function discCard(x, w) {
+  const c = h("button", { class: "dcard", style: "width:" + w + "px", onclick: () => discOpen(x) },
+    h("img", { src: x.icon, loading: "lazy", alt: "" }),
+    h("div", { class: "di" }, h("i", null, t(...TYPE_RU[x.type])), h("b", null, x.title), h("span", null, x.author + " · ↓" + fmtN(x.downloads))));
+  return c;
+}
+function discOpen(x) {
+  const inst = h("button", { class: "btn pri" }, t("Установить", "Install"));
+  const close = modal(x.title, h("div", null,
+    h("div", { style: "display:flex;gap:12px;align-items:center;margin-bottom:8px" }, h("img", { src: x.icon, style: "width:56px;height:56px;border-radius:12px" }),
+      h("div", null, h("div", { style: "color:var(--accent);font-size:12px" }, t(...TYPE_RU[x.type])), h("div", { style: "color:var(--dim);font-size:13px" }, x.author + " · ↓" + fmtN(x.downloads)))),
+    h("p", null, x.description)),
+    [{ text: t("Закрыть", "Close") },
+     { text: t("На сайте", "On the site"), fn: () => api("openurl", { url: "https://modrinth.com/" + x.type + "/" + x.id }).catch(e => toast(e.message)) },
+     { text: t("Установить", "Install"), cls: "pri", fn: async () => {
+       if (!hasSel()) { toast(t("Сначала выберите версию игры", "Pick a game version first")); return; }
+       try { await api("catalog/install", { id: x.id, type: x.type, src: "modrinth", world: "", name: x.title, icon: x.icon, build: "", fileId: "" }); pollSoon(); toast(t("Установка началась — прогресс внизу", "Installing — progress is at the bottom")); }
+       catch (e) { toast(e.message); }
+     } }]);
+  void inst; void close;
+}
+function renderDisc() {
+  const box = $("#disc"), tr = $("#discTrack");
+  clearInterval(discTimer); discTimer = 0;
+  if (!DISC.length) { box.classList.add("hidden"); return; }
+  box.classList.remove("hidden"); tr.innerHTML = ""; tr.classList.remove("run"); tr.style.transform = "";
+  const W = box.clientWidth || 640, gap = 10, cw = Math.floor((W - 2 * gap) / 3);
+  if (reducedMotion()) {
+    // без анимации: набор из трёх карточек сдвигается на одну за то время, пока карточка прошла бы экран
+    const draw = () => { tr.innerHTML = ""; for (let i = 0; i < 3 && i < DISC.length; i++) tr.append(discCard(DISC[(discPos + i) % DISC.length], cw)); };
+    draw();
+    if (DISC.length > 3) discTimer = setInterval(() => { if (!document.hidden && !box.matches(":hover")) { discPos = (discPos + 1) % DISC.length; draw(); } }, 5000);
+    return;
+  }
+  const n = DISC.length;
+  for (let k = 0; k < 2; k++) for (const x of DISC) tr.append(discCard(x, cw));
+  tr.style.setProperty("--shift", -(n * (cw + gap)) + "px");
+  tr.style.setProperty("--dur", Math.max(24, n * 5) + "s");
+  tr.classList.add("run");
+}
+async function loadDisc() {
+  try { const r = await api("discover"); DISC = r.items || []; } catch (e) { DISC = []; }
+  const sig = DISC.map(x => x.id).join() + "|" + (S.settings.aurora ? 1 : 0);
+  if (sig !== discSig) { discSig = sig; renderDisc(); }
+}
+
+function renderTiles() {
+  const box = $("#tiles"); box.innerHTML = "";
+  if (S.update) box.append(h("button", { class: "tile", onclick: updateModal }, h("span", null, t("Доступна новая версия лаунчера ", "A new launcher version is available ") + S.update), h("b", null, t("Скачать и обновить", "Download & update"))));
+  box.classList.toggle("hidden", !box.children.length);
+}
+function updateModal() {
+  if (!S.update) return;
+  modal(t("Обновить лаунчер?", "Update the launcher?"), h("p", null, t("Новая версия ", "New version ") + S.update + t(". Лаунчер скачает её, заменит файл и перезапустится.", ". The launcher will download it, replace itself and restart.")),
+    [{ text: t("Позже", "Later") }, { text: t("Обновить", "Update"), cls: "pri", fn: applyUpdate }]);
+}
+
+// «Итоги»: с 20 декабря по 5 января (для проверки: ?wrap=1)
+function wrapSeason() {
+  try { if (sessionStorage.getItem("wrapForce") === "1") return true; } catch (e) {}
+  const d = new Date(), m = d.getMonth(), day = d.getDate();
+  return (m === 11 && day >= 20) || (m === 0 && day <= 5);
+}
+const wrapYear = () => { const d = new Date(); return d.getMonth() === 0 ? d.getFullYear() - 1 : d.getFullYear(); };
+function wrapSeen() { try { return localStorage.getItem("wrapSeen" + wrapYear()) === "1"; } catch (e) { return false; } }
+function renderWrapBtn() {
+  const b = $("#wrapBtn"); if (!b) return;
+  const on = wrapSeason();
+  b.classList.toggle("hidden", !on);
+  if (!on) return;
+  b.classList.toggle("blink", !wrapSeen());
+  b.title = t("Итоги ", "Wrapped ") + wrapYear();
+  b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg>';
+  b.onclick = openWrap;
+}
+async function openWrap() {
+  try { localStorage.setItem("wrapSeen" + wrapYear(), "1"); } catch (e) {}
+  $("#wrapBtn").classList.remove("blink");
+  await loadStats();
+  const g = STAT; if (!g) return;
+  let L = $("#wrapLayer");
+  if (!L) { L = h("div", { id: "wrapLayer" }); document.body.append(L); }
+  L.classList.remove("hidden"); L.innerHTML = "";
+  const yr = wrapYear();
+  const foot = h("div", { class: "wfoot" }, t("Данные с ", "Data from ") + fmtDate(g.since) + t(" до ", " to ") + fmtDate(g.until) + t(". Статистика ведётся только на этом компьютере.", ". Stats are kept only on this computer."));
+  const bars = list => { const mx = Math.max(1, ...list.map(x => x.sec)); return h("div", { class: "wbars" }, list.slice(0, 5).map(x => h("div", { class: "wbar" }, h("span", { class: "n" }, x.name === "vanilla" ? "Vanilla" : x.name), h("span", { class: "b" }, h("i", { style: "width:" + Math.max(4, x.sec / mx * 100) + "%" })), h("span", { class: "v" }, fmtDur(x.sec))))); };
+  const loaderName = n => ({ vanilla: "Vanilla", fabric: "Fabric", quilt: "Quilt", forge: "Forge", neoforge: "NeoForge" }[n] || n);
+  const slides = [];
+  if (g.totalSec < 60) {
+    slides.push(() => [h("div", { class: "wh" }, t("Итоги ", "Wrapped ") + yr), h("div", { class: "wmid" }, t("Пока мало данных", "Not enough data yet")), h("div", { class: "wsm" }, t("Поиграйте немного — и здесь появятся ваши итоги.", "Play a little and your summary will show up here."))]);
+  } else {
+    slides.push(() => [h("div", { class: "wh" }, "Mobilix"), h("div", { class: "wbig" }, t("Итоги ", "Wrapped ") + yr), h("div", { class: "wsm" }, t("Ваш год в Minecraft. Листайте →", "Your year in Minecraft. Tap to go on →"))]);
+    slides.push(() => [h("div", { class: "wh" }, t("Время в игре", "Time in game")), h("div", { class: "wbig" }, fmtDur(g.totalSec)), h("div", { class: "wsm" }, g.sessions + t(" запусков · играли в ", " sessions · played on ") + g.daysPlayed + t(" разных днях", " different days"))]);
+    slides.push(() => [h("div", { class: "wh" }, t("Любимая версия", "Favourite version")), h("div", { class: "wbig" }, g.favVersion), bars(g.versions)]);
+    slides.push(() => [h("div", { class: "wh" }, t("Любимый загрузчик", "Favourite loader")), h("div", { class: "wbig" }, loaderName(g.favLoader)), bars(g.loaders.map(x => ({ name: loaderName(x.name), sec: x.sec })))]);
+    slides.push(() => [h("div", { class: "wh" }, t("Серия дней", "Day streak")), h("div", { class: "wbig" }, g.bestStreak + " " + t("дн.", "d")), h("div", { class: "wsm" }, t("Лучшая серия подряд. Сейчас: ", "Best streak. Right now: ") + g.streak + " " + t("дн.", "d"))]);
+    slides.push(() => [h("div", { class: "wh" }, t("Рекорд", "Longest session")), h("div", { class: "wbig" }, fmtDur(g.longestSec)), h("div", { class: "wsm" }, t("Самая длинная сессия. В среднем — ", "Your longest session. On average: ") + fmtDur(g.avgSessionSec))]);
+    slides.push(() => { const cv = wrapCanvas(g, yr, loaderName);
+      const save = h("button", { class: "btn pri", onclick: async () => { try { const r = await api("save/png", { data: cv.toDataURL("image/png") }); toast(t("Сохранено: ", "Saved: ") + r.path); } catch (e) { toast(e.message); } } }, t("Сохранить PNG", "Save PNG"));
+      return [h("div", { class: "wh" }, t("Коротко", "In short")), cv, save]; });
+  }
+  let i = 0;
+  const card = h("div", { class: "wcard" });
+  const draw = () => {
+    card.innerHTML = "";
+    card.append(h("div", { class: "wdots" }, slides.map((_, k) => h("i", { class: k <= i ? "on" : "" }))));
+    card.append(...slides[i]());
+    if (slides.length > 1) card.append(h("div", { class: "wnav l", onclick: () => { i = Math.max(0, i - 1); draw(); } }), h("div", { class: "wnav r", onclick: () => { if (i < slides.length - 1) { i++; draw(); } } }));
+    card.append(h("button", { class: "wx", onclick: () => L.classList.add("hidden") }, "✕"), foot);
+  };
+  draw(); L.append(card);
+  L.onclick = e => { if (e.target === L) L.classList.add("hidden"); };
+}
+function wrapCanvas(g, yr, loaderName) {
+  const W = 1080, H = 1350, cv = h("canvas", { width: W, height: H });
+  const c = cv.getContext("2d"), css = k => getComputedStyle(document.documentElement).getPropertyValue("--" + k).trim() || "#fff";
+  const bg = css("bg"), acc = css("accent"), tx = css("text"), dim = css("dim"), act = css("act");
+  const gr = c.createRadialGradient(220, 0, 80, 220, 0, 1300); gr.addColorStop(0, acc + "88"); gr.addColorStop(1, bg);
+  c.fillStyle = bg; c.fillRect(0, 0, W, H); c.fillStyle = gr; c.fillRect(0, 0, W, H);
+  c.textAlign = "center"; c.fillStyle = acc; c.font = "600 34px Segoe UI, sans-serif"; c.fillText("MOBILIX  ·  " + (S.settings.lang === "en" ? "WRAPPED " : "ИТОГИ ") + yr, W / 2, 110);
+  c.fillStyle = tx; c.font = "800 120px Segoe UI, sans-serif"; c.fillText(fmtDur(g.totalSec), W / 2, 290);
+  c.fillStyle = dim; c.font = "400 34px Segoe UI, sans-serif"; c.fillText(t("в игре", "in game") + " · " + g.sessions + " " + t("запусков", "sessions"), W / 2, 350);
+  const row = (y, label, val) => { c.fillStyle = dim; c.font = "400 32px Segoe UI, sans-serif"; c.fillText(label, W / 2, y); c.fillStyle = tx; c.font = "700 66px Segoe UI, sans-serif"; c.fillText(val, W / 2, y + 76); };
+  row(480, t("Любимая версия", "Favourite version"), g.favVersion || "—");
+  row(680, t("Любимый загрузчик", "Favourite loader"), g.favLoader ? loaderName(g.favLoader) : "—");
+  row(880, t("Лучшая серия дней", "Best day streak"), g.bestStreak + " " + t("дн.", "d"));
+  row(1080, t("Самая долгая сессия", "Longest session"), fmtDur(g.longestSec));
+  c.fillStyle = act; c.fillRect(W / 2 - 60, 1240, 120, 6);
+  c.fillStyle = dim; c.font = "400 26px Segoe UI, sans-serif"; c.fillText(t("Данные с ", "Data from ") + fmtDate(g.since) + t(" до ", " to ") + fmtDate(g.until), W / 2, 1296);
+  return cv;
+}
+
 // ---------- запуск ----------
 async function refresh() { const st = await api("state"); S = st; return st; }
 
@@ -1178,6 +1331,8 @@ async function init() {
   buildMenus(); renderChrome(); initHover(); loadSkin();
   requestAnimationFrame(() => Skin3D.fit());
   fxStart();
+  loadStats(); loadDisc(); renderTiles(); renderWrapBtn();
+  setInterval(loadStats, 60000);
   new ResizeObserver(() => Skin3D.fit()).observe($("#skinCard"));
   STATUS = S.status || STATUS; renderStatus();
   $("#btnExit").onclick = () => { api("exit", {}).finally(() => { try { window.close(); } catch (e) {} }); };
@@ -1193,7 +1348,7 @@ async function init() {
   $("#verBtn").onclick = () => toggleVerPopup();
   $("#verArrow").onclick = () => toggleVerPopup();
   document.addEventListener("mousedown", e => { if (!e.target.closest(".vrow")) toggleVerPopup(false); });
-  $("#verLabel").onclick = () => { if (S.update) modal(t("Обновить лаунчер?", "Update the launcher?"), h("p", null, t("Новая версия ", "New version ") + S.update + t(". Лаунчер скачает её, заменит файл и перезапустится.", ". The launcher will download it, replace itself and restart.")), [{ text: t("Позже", "Later") }, { text: t("Обновить", "Update"), cls: "pri", fn: applyUpdate }]); };
+  $("#verLabel").onclick = updateModal;
   document.addEventListener("keydown", e => { if (e.key === "F11") { e.preventDefault(); api("window/fullscreen", {}).catch(() => {}); return; } if (e.key === "Escape") { if (!$("#modalLayer").classList.contains("hidden")) { $("#modalLayer").classList.add("hidden"); $("#modalLayer").innerHTML = ""; } else if (page) closePage(); } });
   document.addEventListener("contextmenu", e => { if (!e.target.closest("#logText,input")) e.preventDefault(); });
   let fails = 0;
