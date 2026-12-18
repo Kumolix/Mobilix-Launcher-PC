@@ -25,7 +25,7 @@ import (
 //go:embed ui
 var uiFS embed.FS
 
-const appVersion = "1.2.0"
+const appVersion = "1.2.1"
 const fixedPort = 52871
 
 func itoa(n int) string { return strconv.Itoa(n) }

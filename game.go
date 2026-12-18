@@ -289,6 +289,12 @@ func (a *App) loadVersion(id string) (*Version, error) {
 	m.Libraries = append(append([]Library{}, v.Libraries...), p.Libraries...)
 	if v.Arguments != nil {
 		na := &Args{}
+		if p.Arguments == nil && p.MinecraftArguments != "" && v.MinecraftArguments == "" {
+			// старая игра (minecraftArguments) + профиль загрузчика с arguments: переносим аргументы Vanilla
+			na.Game = append(na.Game, ArgItem{Value: strings.Fields(p.MinecraftArguments)})
+			na.JVM = append(na.JVM, ArgItem{Value: []string{"-Djava.library.path=${natives_directory}"}})
+			m.MinecraftArguments = ""
+		}
 		if p.Arguments != nil {
 			na.Game = append(na.Game, p.Arguments.Game...)
 			na.JVM = append(na.JVM, p.Arguments.JVM...)
@@ -297,7 +303,8 @@ func (a *App) loadVersion(id string) (*Version, error) {
 		na.JVM = append(na.JVM, v.Arguments.JVM...)
 		m.Arguments = na
 	}
-	if v.JavaVersion != nil {
+	// окружение как у Vanilla: Java берётся не ниже, чем требует сама игра (загрузчик может потребовать больше)
+	if v.JavaVersion != nil && (m.JavaVersion == nil || v.JavaVersion.MajorVersion > m.JavaVersion.MajorVersion) {
 		m.JavaVersion = v.JavaVersion
 	}
 	m.jarID = p.jarID
