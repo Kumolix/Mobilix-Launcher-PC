@@ -519,7 +519,7 @@ PAGES.settings = () => {
     out.push(plain(
       row(t("Полный экран", "Fullscreen"), null, sw(s.fullscreen, v => save({ fullscreen: v }))),
       row(t("Отдельная папка для каждой установки", "Separate folder per installation"), t("Моды и миры не смешиваются между версиями и загрузчиками.", "Mods and worlds stay separate between versions and loaders."), sw(s.isolate, v => save({ isolate: v }))),
-      row("Corelix", t("Оптимизирующее ядро. Работает только на чистой Vanilla 1.21.3 (без загрузчика).", "Optimising core. Works only on plain Vanilla 1.21.3 (no loader)."), sw(s.corelix, v => save({ corelix: v }))),
+      row("Corelix", t("Оптимизирующее ядро. Работает на чистой Vanilla для версий, у которых есть бандл (без загрузчика).", "Optimising core. Works on plain Vanilla for versions that have a bundle (no loader)."), sw(s.corelix, v => save({ corelix: v }))),
       row(t("Резервные копии миров", "World backups"), t("После закрытия игры сохраняются изменённые миры (последние 3).", "Changed worlds are saved after the game closes (last 3)."), sw(s.worldBackup, v => save({ worldBackup: v })), h("button", { class: "btn", onclick: backupsModal }, t("Копии…", "Backups…"))),
       row(t("Закрывать лаунчер после запуска", "Close launcher after start"), null, sw(s.closeOnPlay, v => save({ closeOnPlay: v })))));
   }
@@ -732,12 +732,12 @@ function installModal(mc, forBuild, onPick) {
   const info = h("p", { class: "note" });
   async function drawLoader() {
     box.innerHTML = "";
-    const cx = mc === "1.21.3" && !forBuild, cxOn = cx && loader === "vanilla" && S.settings.corelix;
+    const cx = CX_MC.includes(mc) && !forBuild, cxOn = cx && loader === "vanilla" && S.settings.corelix;
     const chips = LOADERS.map(([id, nm]) => h("button", { class: id === loader && !(id === "vanilla" && cxOn) ? "on" : "", onclick: async () => { loader = id; lv = ""; if (cx) await save({ corelix: false }); drawLoader(); } }, nm));
     if (cx) chips.splice(1, 0, h("button", { class: cxOn ? "on" : "", onclick: async () => { loader = "vanilla"; lv = ""; await save({ corelix: true }); drawLoader(); } }, "Corelix"));
     box.append(h("div", { class: "seg", style: "flex-wrap:wrap" }, chips));
     sel.innerHTML = ""; info.textContent = "";
-    if (loader === "vanilla") { sel.classList.add("hidden"); if (cxOn) info.textContent = t("Corelix — оптимизирующее ядро, работает на чистой Vanilla 1.21.3.", "Corelix — optimising core, runs on plain Vanilla 1.21.3."); else if (!cx && S.settings.corelix && mc === "1.21.3") info.textContent = t("Для этой версии будет подключён Corelix.", "Corelix will be used for this version."); return; }
+    if (loader === "vanilla") { sel.classList.add("hidden"); if (cxOn) info.textContent = t("Corelix — оптимизирующее ядро, работает на чистой Vanilla " + mc + ".", "Corelix — optimising core, runs on plain Vanilla " + mc + "."); else if (!cx && S.settings.corelix && mc === "1.21.3") info.textContent = t("Для этой версии будет подключён Corelix.", "Corelix will be used for this version."); return; }
     sel.classList.remove("hidden");
     sel.append(h("option", { value: "" }, t("Загрузка списка…", "Loading list…")));
     try {
@@ -1227,6 +1227,8 @@ function renderDisc() {
     r.classList.add("run"); if (k === 1) r.classList.add("rev");
   });
 }
+let CX_MC = ["1.21.3"];
+async function loadCorelixMc() { try { const r = await api("corelix/versions"); CX_MC = r.versions || CX_MC; } catch (e) {} }
 let discTries = 0;
 async function loadDisc() {
   let r = null;
@@ -1395,7 +1397,7 @@ async function init() {
   buildMenus(); renderChrome(); initHover(); loadSkin();
   requestAnimationFrame(() => Skin3D.fit());
   fxStart();
-  loadStats(); loadDisc(); renderTiles(); renderWrapBtn();
+  loadStats(); loadDisc(); loadCorelixMc(); renderTiles(); renderWrapBtn();
   setInterval(loadStats, 60000); setInterval(loadDisc, 30 * 60000);
   new ResizeObserver(() => Skin3D.fit()).observe($("#skinCard"));
   STATUS = S.status || STATUS; renderStatus();

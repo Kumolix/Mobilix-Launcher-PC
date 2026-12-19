@@ -423,6 +423,14 @@ func (a *App) routes() http.Handler {
 		jw(w, statsAggregate(d, time.Now()))
 	})
 	a.api(mux, "/api/discover", a.hDiscover)
+	a.api(mux, "/api/corelix/versions", func(w http.ResponseWriter, r *http.Request) {
+		go func() {
+			ctx, c := context.WithTimeout(context.Background(), 20*time.Second)
+			defer c()
+			_, _, _ = a.corelixRelease(ctx)
+		}()
+		jw(w, map[string]any{"versions": append(a.corelixVersions(), corelixDefaultMC)})
+	})
 	a.api(mux, "/api/img", a.hImg)
 	a.api(mux, "/api/save/png", a.hSavePNG)
 	a.api(mux, "/api/exit", func(w http.ResponseWriter, r *http.Request) {

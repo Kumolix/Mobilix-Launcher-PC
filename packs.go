@@ -311,7 +311,96 @@ func (a *App) installPackFile(ctx context.Context, path, nameHint, icon string) 
 	case cf:
 		return a.installCFPack(ctx, path, nameHint, icon)
 	}
-	return errors.New(a.tr("Неизвестный формат сборки", "Unknown pack format"))
+	return a.installFolderPack(ctx, path, nameHint, icon)
+}
+
+// installFolderPack: обычный zip с папками (mods, resourcepacks, shaderpacks, saves, datapacks, config…) — без манифеста.
+// Корень может быть пустым, overrides/, .minecraft/, minecraft/ или единственной верхней папкой. Версия и загрузчик берутся из выбранных в лаунчере.
+func (a *App) installFolderPack(ctx context.Context, path, nameHint, icon string) error {
+	zr, err := zip.OpenReader(path)
+	if err != nil {
+		return errors.New(a.tr("Это не архив сборки", "Not a pack archive"))
+	}
+	defer zr.Close()
+	known := map[string]bool{"mods": true, "resourcepacks": true, "shaderpacks": true, "saves": true, "datapacks": true, "config": true}
+	top := map[string]bool{}
+	for _, f := range zr.File {
+		n := strings.ReplaceAll(f.Name, "\\", "/")
+		if i := strings.Index(n, "/"); i > 0 {
+			top[n[:i]] = true
+		} else if strings.HasSuffix(strings.ToLower(n), ".jar") {
+			top["mods"] = true // jar в корне — это моды
+		}
+	}
+	prefix := ""
+	found := false
+	for _, pre := range []string{"", "overrides/", ".minecraft/", "minecraft/"} {
+		for _, f := range zr.File {
+			n := strings.ReplaceAll(f.Name, "\\", "/")
+			if strings.HasPrefix(n, pre) {
+				rest := strings.TrimPrefix(n, pre)
+				if i := strings.Index(rest, "/"); i > 0 && known[rest[:i]] {
+					prefix, found = pre, true
+					break
+				}
+			}
+		}
+		if found {
+			break
+		}
+	}
+	if !found { // единственная верхняя папка
+		for _, f := range zr.File {
+			n := strings.ReplaceAll(f.Name, "\\", "/")
+			parts := strings.Split(n, "/")
+			if len(parts) > 2 && known[parts[1]] {
+				prefix, found = parts[0]+"/", true
+				break
+			}
+		}
+	}
+	if !found {
+		for k := range top {
+			if k == "mods" {
+				found = true
+			}
+		}
+		if !found {
+			return errors.New(a.tr("Неизвестный формат сборки", "Unknown pack format"))
+		}
+	}
+	s := a.settings()
+	if s.Selected == "" {
+		return errors.New(a.tr("Сначала выберите версию игры: в архиве нет данных о версии", "Pick a game version first: the archive has no version info"))
+	}
+	loader := s.Loader
+	if loader == "vanilla" {
+		loader = ""
+	}
+	b := a.addBuild(nameHint, s.Selected, loader, s.LoaderVer)
+	gdir := a.buildDir(b.ID)
+	if err := extractPrefix(zr, prefix, gdir); err != nil {
+		return err
+	}
+	// jar в корне архива — моды
+	for _, f := range zr.File {
+		n := strings.ReplaceAll(f.Name, "\\", "/")
+		if !strings.Contains(strings.TrimPrefix(n, prefix), "/") && strings.HasSuffix(strings.ToLower(n), ".jar") && !f.FileInfo().IsDir() {
+			rc, err := f.Open()
+			if err != nil {
+				continue
+			}
+			if out := safeJoin(filepath.Join(gdir, "mods"), filepath.Base(n)); out != "" {
+				_ = os.MkdirAll(filepath.Dir(out), 0o755)
+				if w, err := os.Create(out); err == nil {
+					_, _ = io.Copy(w, rc)
+					w.Close()
+				}
+			}
+			rc.Close()
+		}
+	}
+	return a.finishPack(ctx, b, icon)
 }
 
 // installModpack: сборка из каталога (Modrinth или CurseForge).

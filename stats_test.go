@@ -32,3 +32,12 @@ func TestStatsAggregate(t *testing.T) {
 		t.Fatalf("streak should be 0, got %d", g2.Streak)
 	}
 }
+
+func TestCorelixBundleNames(t *testing.T) {
+	if n := corelixBundleNames("1.21.3"); len(n) != 2 || n[0] != "corelix-bundle-1.21.3.zip" || n[1] != "corelix-bundle.zip" {
+		t.Fatalf("%v", n)
+	}
+	if n := corelixBundleNames("1.20.1"); len(n) != 1 || n[0] != "corelix-bundle-1.20.1.zip" {
+		t.Fatalf("%v", n)
+	}
+}
