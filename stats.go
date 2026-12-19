@@ -112,6 +112,8 @@ type statAgg struct {
 	Versions     []statNamed `json:"versions"`
 	Loaders      []statNamed `json:"loaders"`
 	AvgSessionSc int64       `json:"avgSessionSec"`
+	Hours        [24]int64   `json:"hours"`    // секунд игры по часам суток
+	Weekdays     [7]int64    `json:"weekdays"` // по дням недели (0 = понедельник)
 }
 
 func dayKey(t time.Time) int { y, m, d := t.Date(); return y*10000 + int(m)*100 + d }
@@ -142,6 +144,17 @@ func statsAggregate(d statFile, now time.Time) statAgg {
 		if dur > 0 {
 			ver[s.MC] += dur
 			ld[s.LD] += dur
+		}
+		// распределение по часам суток и дням недели (по границам часов)
+		for t := time.Unix(s.S, 0); t.Unix() < s.E; {
+			next := t.Truncate(time.Hour).Add(time.Hour)
+			if next.Unix() > s.E {
+				next = time.Unix(s.E, 0)
+			}
+			sec := next.Unix() - t.Unix()
+			g.Hours[t.Hour()] += sec
+			g.Weekdays[(int(t.Weekday())+6)%7] += sec
+			t = next
 		}
 		// дни, которых коснулась сессия
 		a, b := time.Unix(s.S, 0), time.Unix(s.E, 0)

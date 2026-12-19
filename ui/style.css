@@ -261,11 +261,11 @@ h3.sec { margin:18px 0 6px; font-size:14px; color:var(--dim); font-weight:600; t
 #ztPanel { flex:1; width:min(640px,100%); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; }
 #ztPanel.hidden { display:none; }
 /* статистика сверху */
-#statTop { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; width:min(640px,100%); margin-top:4px; }
-#statTop .sv { display:flex; flex-direction:column; align-items:center; min-width:150px; padding:7px 18px; border-radius:14px;
+#statTop { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; width:min(640px,100%); margin-top:-6px; }
+#statTop .sv { display:flex; flex-direction:column; align-items:center; min-width:200px; padding:10px 22px 9px; border-radius:14px;
   background:color-mix(in srgb,var(--skinBg) 69%,transparent); border:1px solid color-mix(in srgb,var(--accent) 28%,transparent); }
-#statTop .sv b { font-size:19px; font-weight:700; color:var(--text); }
-#statTop .sv span { font-size:11px; color:var(--dim); letter-spacing:.04em; }
+#statTop .sv b { font-size:30px; line-height:1.05; font-weight:800; color:var(--text); }
+#statTop .sv span { font-size:13px; margin-top:2px; color:var(--dim); letter-spacing:.05em; }
 /* конвейер подборки Modrinth */
 #disc { width:min(640px,100%); overflow:hidden; border-radius:16px; position:relative; flex:none;
   -webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent); mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent); }
@@ -337,7 +337,53 @@ h3.sec { margin:18px 0 6px; font-size:14px; color:var(--dim); font-weight:600; t
 
 /* ближе к мобильной версии: скруглённые карточки с акцентной рамкой */
 #skinCard { border-radius:26px; }
-#ztPanel { padding:12px 16px; border-radius:22px; background:color-mix(in srgb,var(--skinBg) 72%,transparent); border:1px solid color-mix(in srgb,var(--accent) 30%,transparent); }
 #statTop .sv { border-radius:18px; }
 .evt, .dcard { border-radius:16px; }
 #playBtn { box-shadow:0 6px 22px color-mix(in srgb,var(--act) 45%,transparent); }
+
+/* «Итоги» — истории */
+#wrapLayer .wcard { display:none; }
+.stcard { position:relative; width:min(440px,94vw); height:min(780px,94vh); border-radius:28px; overflow:hidden; display:flex; flex-direction:column; color:var(--text);
+  background:radial-gradient(120% 70% at 50% 0%,color-mix(in srgb,var(--accent) 24%,var(--bg)),var(--bg) 70%); border:1px solid color-mix(in srgb,var(--accent) 45%,transparent); }
+.stseg { display:flex; gap:4px; padding:14px 16px 0; }
+.stseg i { flex:1; height:3px; border-radius:2px; background:color-mix(in srgb,var(--text) 20%,transparent); overflow:hidden; }
+.stseg i b { display:block; height:100%; width:0; background:var(--accent); }
+.stseg i.done b { width:100%; }
+.sthead { display:flex; justify-content:space-between; align-items:center; padding:12px 18px 0; }
+.sthead .brand { font-size:24px; font-weight:800; background:linear-gradient(90deg,var(--accent),var(--act)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+.stx { width:34px; height:34px; border-radius:10px; margin-left:6px; background:transparent; color:var(--text); font-size:15px; }
+.stx:hover { background:var(--chip); }
+.stbody { flex:1; min-height:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:8px 26px; text-align:center; animation:stin .45s ease; }
+@keyframes stin { from { opacity:0; transform:translateY(14px) scale(.98); } to { opacity:1; transform:none; } }
+.stq { font-size:26px; font-weight:600; color:var(--dim); } .stq.big { font-size:34px; font-weight:800; color:var(--text); }
+.stq.pulse { animation:stpulse 1.2s ease-in-out infinite alternate; }
+@keyframes stpulse { from { opacity:.35; } to { opacity:1; } }
+.sttitle { font-size:34px; font-weight:800; line-height:1.15; } .sttitle.sm { font-size:22px; font-weight:700; } .sttitle.ac { color:var(--accent); }
+.stsub { font-size:19px; color:var(--text2); } .stsub2 { font-size:14px; color:var(--dim); max-width:340px; }
+.stnum { font-size:68px; font-weight:800; line-height:1.05; letter-spacing:-.01em; }
+.stbtn { margin-top:10px; padding:12px 26px; border-radius:26px; font-size:16px; color:var(--text); background:transparent; border:1px solid color-mix(in srgb,var(--accent) 70%,transparent); }
+.stbtn:hover { background:color-mix(in srgb,var(--accent) 22%,transparent); }
+.stmini { display:flex; gap:26px; margin-top:6px; } .stmini div { display:flex; flex-direction:column; } .stmini b { font-size:30px; color:var(--accent); } .stmini span { font-size:12px; color:var(--dim); }
+.stnav { display:flex; justify-content:center; align-items:center; gap:22px; padding:6px 0 10px; font-size:13px; color:var(--dim); }
+.stnav button { background:transparent; color:var(--text); font-size:22px; width:40px; height:34px; border-radius:10px; } .stnav button:hover { background:var(--chip); }
+.stfoot { text-align:center; font-size:10.5px; color:var(--dim); padding:0 22px 14px; }
+.stcard canvas { width:min(250px,50%); border-radius:14px; border:1px solid color-mix(in srgb,var(--accent) 40%,transparent); max-height:42%; object-fit:contain; }
+/* «шар» */
+.blob { position:relative; width:210px; height:210px; flex:none; display:flex; align-items:center; justify-content:center; border-radius:46% 54% 58% 42% / 48% 42% 58% 52%;
+  background:conic-gradient(from 0deg,var(--accent),var(--act),color-mix(in srgb,var(--accent) 40%,#fff),var(--act),var(--accent));
+  box-shadow:inset 0 0 38px rgba(255,255,255,.35),0 0 54px color-mix(in srgb,var(--accent) 45%,transparent); animation:blobm 6s ease-in-out infinite alternate,blobr 16s linear infinite; }
+.blob.sm { width:150px; height:150px; } .blob.dim { opacity:.35; filter:blur(1px); }
+.blobin { width:62%; height:62%; border-radius:50%; background:var(--bg); display:flex; align-items:center; justify-content:center; animation:blobc 16s linear infinite; }
+.blobin canvas, .blobin svg { image-rendering:pixelated; max-width:90%; max-height:90%; }
+@keyframes blobm { to { border-radius:58% 42% 44% 56% / 40% 58% 42% 60%; } } @keyframes blobr { to { transform:rotate(360deg); } } @keyframes blobc { to { transform:rotate(-360deg); } }
+.stbars { width:100%; max-width:360px; display:flex; flex-direction:column; gap:8px; margin-top:4px; }
+.stbar { display:flex; align-items:center; gap:10px; font-size:14px; opacity:0; animation:stin .4s ease forwards; }
+.stbar .n { width:84px; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.stbar .b { flex:1; height:9px; border-radius:5px; background:var(--chip2); overflow:hidden; } .stbar .b i { display:block; height:100%; border-radius:5px; background:linear-gradient(90deg,var(--act),var(--accent)); animation:growx .8s ease backwards; transform-origin:left; }
+.stbar .v { width:76px; text-align:right; color:var(--dim); font-size:12px; }
+@keyframes growx { from { transform:scaleX(0); } }
+.hist { display:flex; align-items:flex-end; gap:3px; width:100%; max-width:360px; height:130px; margin-top:6px; }
+.hist i { flex:1; border-radius:3px 3px 0 0; background:color-mix(in srgb,var(--accent) 55%,var(--bg)); animation:growy .7s ease backwards; transform-origin:bottom; } .hist i.pk { background:var(--accent); box-shadow:0 0 12px var(--accent); }
+@keyframes growy { from { transform:scaleY(0); } }
+.hax { display:flex; justify-content:space-between; width:100%; max-width:360px; font-size:11px; color:var(--dim); }
+@media (prefers-reduced-motion: reduce) { .blob, .blobin, .stbody, .stbar, .hist i, .stbar .b i { animation:none !important; } .stbar { opacity:1; } }
