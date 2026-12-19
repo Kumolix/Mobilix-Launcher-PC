@@ -26,8 +26,6 @@
     <div id="skinCol">
       <section id="skinCard" class="card loading">
         <div id="loginTag"></div>
-        <button class="cbtn hidden" id="fxBtn"></button>
-        <button class="cbtn hidden" id="wrapBtn"></button>
         <div id="skinView"></div>
         <div id="skinLoad"></div>
         <div id="ground"></div>
@@ -52,7 +50,8 @@
         <button id="ztJoin"></button>
         <button id="ztPower" aria-label="ZeroTier"></button>
       </div>
-      <div id="disc" class="hidden"><div id="discTrack"></div></div>
+      <div id="events" class="hidden"></div>
+      <div id="disc" class="hidden"><div class="dtrack" id="discTrack"></div><div class="dtrack" id="discTrack2"></div></div>
       <div id="playGroup">
         <div id="statusRow"><span id="stText"></span><span id="stPct"></span><button id="stCancel" class="hidden" onclick="api('cancel',{}).then(pollSoon)">✕</button></div>
         <div id="progress"><i></i></div>
@@ -65,7 +64,6 @@
           <button id="playBtn"></button>
         </div>
       </div>
-      <div id="tiles" class="hidden"></div>
     </div>
   </main>
 

@@ -1115,15 +1115,7 @@ function fxStart() {
 // кнопки у скина: эффекты (только в праздничную неделю) и ZeroTier (если включена в настройках сети)
 function renderFxBtns() {
   if (!S) return;
-  const s = S.settings, fb = $("#fxBtn"), sn = season();
-  fb.classList.toggle("hidden", !sn);
-  if (sn) {
-    fb.classList.toggle("off", !s.fxOn); fb.innerHTML = "";
-    const nm = { halloween: "PUMPKIN", newyear: "SNOW", mcbday: "CREEPER", aprilfools: "CHICKEN" }[sn];
-    const pal = FX_PAL[sn][nm]; pal.__fx = 1; fb.append(pixIcon(nm, pal, 3));
-    fb.onclick = async () => { await save({ fxOn: !s.fxOn }); renderFxBtns(); fxStart(); };
-  }
-  renderZt(); renderWrapBtn();
+  renderZt(); renderEvents();
 }
 
 function renderZt() {
@@ -1189,16 +1181,17 @@ async function loadStats() {
 const reducedMotion = () => (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) || !S.settings.aurora;
 let DISC = [], discTimer = 0, discPos = 0, discSig = "";
 const TYPE_RU = { mod: ["Мод", "Mod"], resourcepack: ["Ресурспак", "Resource pack"], shader: ["Шейдер", "Shader"] };
+const discImg = u => u && u.startsWith("https://cdn.modrinth.com/") ? "/api/img?k=" + encodeURIComponent(KEY) + "&u=" + encodeURIComponent(u) : u;
 function discCard(x, w) {
   const c = h("button", { class: "dcard", style: "width:" + w + "px", onclick: () => discOpen(x) },
-    h("img", { src: x.icon, loading: "lazy", alt: "" }),
+    h("img", { src: discImg(x.icon), loading: "lazy", alt: "" }),
     h("div", { class: "di" }, h("i", null, t(...TYPE_RU[x.type])), h("b", null, x.title), h("span", null, x.author + " · ↓" + fmtN(x.downloads))));
   return c;
 }
 function discOpen(x) {
   const inst = h("button", { class: "btn pri" }, t("Установить", "Install"));
   const close = modal(x.title, h("div", null,
-    h("div", { style: "display:flex;gap:12px;align-items:center;margin-bottom:8px" }, h("img", { src: x.icon, style: "width:56px;height:56px;border-radius:12px" }),
+    h("div", { style: "display:flex;gap:12px;align-items:center;margin-bottom:8px" }, h("img", { src: discImg(x.icon), style: "width:56px;height:56px;border-radius:12px" }),
       h("div", null, h("div", { style: "color:var(--accent);font-size:12px" }, t(...TYPE_RU[x.type])), h("div", { style: "color:var(--dim);font-size:13px" }, x.author + " · ↓" + fmtN(x.downloads)))),
     h("p", null, x.description)),
     [{ text: t("Закрыть", "Close") },
@@ -1211,35 +1204,55 @@ function discOpen(x) {
   void inst; void close;
 }
 function renderDisc() {
-  const box = $("#disc"), tr = $("#discTrack");
+  const box = $("#disc"), rows = [$("#discTrack"), $("#discTrack2")];
   clearInterval(discTimer); discTimer = 0;
   if (!DISC.length) { box.classList.add("hidden"); return; }
-  box.classList.remove("hidden"); tr.innerHTML = ""; tr.classList.remove("run"); tr.style.transform = "";
+  box.classList.remove("hidden");
+  const lists = [DISC.filter((_, i) => i % 2 === 0), DISC.filter((_, i) => i % 2 === 1)];
+  if (!lists[1].length) lists[1] = lists[0].slice().reverse();
   const W = box.clientWidth || 640, gap = 10, cw = Math.floor((W - 2 * gap) / 3);
+  rows.forEach(r => { r.innerHTML = ""; r.classList.remove("run", "rev"); r.style.transform = ""; });
   if (reducedMotion()) {
-    // без анимации: набор из трёх карточек сдвигается на одну за то время, пока карточка прошла бы экран
-    const draw = () => { tr.innerHTML = ""; for (let i = 0; i < 3 && i < DISC.length; i++) tr.append(discCard(DISC[(discPos + i) % DISC.length], cw)); };
+    // без анимации: три карточки в строке сдвигаются на одну за то время, пока карточка прошла бы экран
+    const draw = () => rows.forEach((r, k) => { r.innerHTML = ""; const L = lists[k]; for (let i = 0; i < 3 && i < L.length; i++) r.append(discCard(L[(discPos + i) % L.length], cw)); });
     draw();
-    if (DISC.length > 3) discTimer = setInterval(() => { if (!document.hidden && !box.matches(":hover")) { discPos = (discPos + 1) % DISC.length; draw(); } }, 5000);
+    if (DISC.length > 6) discTimer = setInterval(() => { if (!document.hidden && !box.matches(":hover")) { discPos++; draw(); } }, 5000);
     return;
   }
-  const n = DISC.length;
-  for (let k = 0; k < 2; k++) for (const x of DISC) tr.append(discCard(x, cw));
-  tr.style.setProperty("--shift", -(n * (cw + gap)) + "px");
-  tr.style.setProperty("--dur", Math.max(24, n * 5) + "s");
-  tr.classList.add("run");
+  rows.forEach((r, k) => {
+    const L = lists[k], n = L.length;
+    for (let j = 0; j < 2; j++) for (const x of L) r.append(discCard(x, cw));
+    r.style.setProperty("--shift", -(n * (cw + gap)) + "px");
+    r.style.setProperty("--dur", Math.max(24, n * 5) + "s");
+    r.classList.add("run"); if (k === 1) r.classList.add("rev");
+  });
 }
+let discTries = 0;
 async function loadDisc() {
-  try { const r = await api("discover"); DISC = r.items || []; } catch (e) { DISC = []; }
-  const sig = DISC.map(x => x.id).join() + "|" + (S.settings.aurora ? 1 : 0);
+  let r = null;
+  try { r = await api("discover"); } catch (e) {}
+  const items = (r && r.items) || [];
+  if (items.length) { DISC = items; discTries = 0; } else if (++discTries < 40) setTimeout(loadDisc, 4000); // кэш готовится в фоне — спрашиваем, пока не появится
+  const sig = DISC.map(x => x.id).join() + "|" + (reducedMotion() ? 1 : 0);
   if (sig !== discSig) { discSig = sig; renderDisc(); }
 }
 
-function renderTiles() {
-  const box = $("#tiles"); box.innerHTML = "";
-  if (S.update) box.append(h("button", { class: "tile", onclick: updateModal }, h("span", null, t("Доступна новая версия лаунчера ", "A new launcher version is available ") + S.update), h("b", null, t("Скачать и обновить", "Download & update"))));
+function renderTiles() { renderEvents(); }
+// события под ZeroTier: эффекты (праздничная неделя), «Итоги» (20 дек – 5 янв), обновление лаунчера
+function renderEvents() {
+  if (!S) return;
+  const box = $("#events"), s = S.settings, sn = season(); box.innerHTML = "";
+  if (sn) {
+    const nm = { halloween: "PUMPKIN", newyear: "SNOW", mcbday: "CREEPER", aprilfools: "CHICKEN" }[sn];
+    const pal = FX_PAL[sn][nm]; pal.__fx = 1;
+    box.append(h("button", { class: "evt" + (s.fxOn ? "" : " off"), title: t("Праздничные эффекты", "Holiday effects"), onclick: async () => { await save({ fxOn: !s.fxOn }); renderEvents(); fxStart(); } },
+      pixIcon(nm, pal, 2), t("Эффекты: ", "Effects: ") + (s.fxOn ? t("вкл", "on") : t("выкл", "off"))));
+  }
+  if (wrapSeason()) box.append(h("button", { class: "evt" + (wrapSeen() ? "" : " blink"), onclick: openWrap }, svgStar(), t("Итоги ", "Wrapped ") + wrapYear()));
+  if (S.update) box.append(h("button", { class: "evt upd", onclick: updateModal }, t("Обновление ", "Update ") + S.update, h("b", null, t("Скачать", "Download"))));
   box.classList.toggle("hidden", !box.children.length);
 }
+function svgStar() { const d = document.createElement("span"); d.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg>'; return d.firstChild; }
 function updateModal() {
   if (!S.update) return;
   modal(t("Обновить лаунчер?", "Update the launcher?"), h("p", null, t("Новая версия ", "New version ") + S.update + t(". Лаунчер скачает её, заменит файл и перезапустится.", ". The launcher will download it, replace itself and restart.")),
@@ -1254,19 +1267,10 @@ function wrapSeason() {
 }
 const wrapYear = () => { const d = new Date(); return d.getMonth() === 0 ? d.getFullYear() - 1 : d.getFullYear(); };
 function wrapSeen() { try { return localStorage.getItem("wrapSeen" + wrapYear()) === "1"; } catch (e) { return false; } }
-function renderWrapBtn() {
-  const b = $("#wrapBtn"); if (!b) return;
-  const on = wrapSeason();
-  b.classList.toggle("hidden", !on);
-  if (!on) return;
-  b.classList.toggle("blink", !wrapSeen());
-  b.title = t("Итоги ", "Wrapped ") + wrapYear();
-  b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg>';
-  b.onclick = openWrap;
-}
+function renderWrapBtn() { renderEvents(); }
 async function openWrap() {
   try { localStorage.setItem("wrapSeen" + wrapYear(), "1"); } catch (e) {}
-  $("#wrapBtn").classList.remove("blink");
+  renderEvents();
   await loadStats();
   const g = STAT; if (!g) return;
   let L = $("#wrapLayer");
@@ -1332,7 +1336,7 @@ async function init() {
   requestAnimationFrame(() => Skin3D.fit());
   fxStart();
   loadStats(); loadDisc(); renderTiles(); renderWrapBtn();
-  setInterval(loadStats, 60000);
+  setInterval(loadStats, 60000); setInterval(loadDisc, 30 * 60000);
   new ResizeObserver(() => Skin3D.fit()).observe($("#skinCard"));
   STATUS = S.status || STATUS; renderStatus();
   $("#btnExit").onclick = () => { api("exit", {}).finally(() => { try { window.close(); } catch (e) {} }); };

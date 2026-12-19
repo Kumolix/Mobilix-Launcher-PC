@@ -227,7 +227,6 @@ h3.sec { margin:18px 0 6px; font-size:14px; color:var(--dim); font-weight:600; t
 @media (max-width:900px) { #playGroup { width:100%; } #playBtn { width:160px; } }
 
 .cbtn { position:absolute; bottom:10px; width:42px; height:42px; border-radius:11px; background:var(--drawer); border:2px solid var(--accent); z-index:4; display:flex; align-items:center; justify-content:center; padding:0; }
-#fxBtn { right:10px; }
 .cbtn.off { opacity:.45; } .cbtn.ztok { border-color:#5BD67B; box-shadow:0 0 10px color-mix(in srgb,var(--accent) 60%,transparent); }
 #fx { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; z-index:0; }
 .tabs.top { gap:0; margin:-2px -22px 14px; border-bottom:1px solid var(--line); background:var(--bar); }
@@ -270,9 +269,11 @@ h3.sec { margin:18px 0 6px; font-size:14px; color:var(--dim); font-weight:600; t
 /* конвейер подборки Modrinth */
 #disc { width:min(640px,100%); overflow:hidden; border-radius:16px; position:relative; flex:none;
   -webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent); mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent); }
-#discTrack { display:flex; gap:10px; width:max-content; will-change:transform; }
-#discTrack.run { animation:conv var(--dur,60s) linear infinite; }
-#disc:hover #discTrack.run { animation-play-state:paused; }
+#disc { display:flex; flex-direction:column; gap:8px; }
+.dtrack { display:flex; gap:10px; width:max-content; will-change:transform; }
+.dtrack.run { animation:conv var(--dur,60s) linear infinite; }
+.dtrack.run.rev { animation-direction:reverse; }
+#disc:hover .dtrack.run { animation-play-state:paused; }
 @keyframes conv { to { transform:translateX(var(--shift,0px)); } }
 .dcard { flex:none; display:flex; gap:10px; align-items:center; padding:9px 10px; border-radius:14px; cursor:pointer; text-align:left;
   background:color-mix(in srgb,var(--skinBg) 80%,transparent); border:1px solid color-mix(in srgb,var(--accent) 24%,transparent); color:var(--text); overflow:hidden; }
@@ -289,9 +290,17 @@ h3.sec { margin:18px 0 6px; font-size:14px; color:var(--dim); font-weight:600; t
 .tile:hover { filter:brightness(1.12); }
 .tile b { color:var(--accent); white-space:nowrap; }
 /* «Итоги» */
-#wrapBtn { right:10px; bottom:60px; color:var(--accent); }
-#wrapBtn svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-#wrapBtn.blink { animation:wblink 1.1s ease-in-out infinite alternate; }
+/* события: эффекты, итоги, обновление — под ZeroTier */
+#events { width:min(640px,100%); display:flex; gap:8px; flex-wrap:wrap; justify-content:center; flex:none; }
+.evt { display:flex; align-items:center; gap:8px; padding:7px 14px; border-radius:14px; font-size:13px; color:var(--text); cursor:pointer;
+  background:color-mix(in srgb,var(--skinBg) 80%,transparent); border:1px solid color-mix(in srgb,var(--accent) 45%,transparent); }
+.evt:hover { filter:brightness(1.15); }
+.evt.off { opacity:.5; }
+.evt.upd { background:color-mix(in srgb,var(--act) 30%,var(--skinBg)); border-color:var(--accent); }
+.evt.upd b { color:var(--accent); }
+.evt svg { width:20px; height:20px; fill:none; stroke:var(--accent); stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.evt canvas { image-rendering:pixelated; }
+.evt.blink { animation:wblink 1.1s ease-in-out infinite alternate; }
 @keyframes wblink { from { box-shadow:0 0 0 0 transparent; } to { box-shadow:0 0 14px 2px var(--accent); border-color:#fff; } }
 #wrapLayer { position:fixed; inset:0; z-index:60; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,.7); animation:fadein .18s; }
 #wrapLayer.hidden { display:none; }
@@ -325,3 +334,10 @@ h3.sec { margin:18px 0 6px; font-size:14px; color:var(--dim); font-weight:600; t
 #ztPower:active { transform:scale(.95); }
 #ztPower.on { color:#fff; background:linear-gradient(160deg,#3ecb6b,#1f9e4a); border-color:#5BD67B; box-shadow:0 0 18px color-mix(in srgb,#5BD67B 55%,transparent); }
 #toast{white-space:pre-line;max-width:80vw}
+
+/* ближе к мобильной версии: скруглённые карточки с акцентной рамкой */
+#skinCard { border-radius:26px; }
+#ztPanel { padding:12px 16px; border-radius:22px; background:color-mix(in srgb,var(--skinBg) 72%,transparent); border:1px solid color-mix(in srgb,var(--accent) 30%,transparent); }
+#statTop .sv { border-radius:18px; }
+.evt, .dcard { border-radius:16px; }
+#playBtn { box-shadow:0 6px 22px color-mix(in srgb,var(--act) 45%,transparent); }

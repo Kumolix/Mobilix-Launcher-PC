@@ -190,7 +190,7 @@ func (a *App) api(mux *http.ServeMux, p string, h http.HandlerFunc) {
 			http.Error(w, "forbidden", 403)
 			return
 		}
-		if r.Header.Get("X-K") != a.token {
+		if r.Header.Get("X-K") != a.token && !(r.Method == "GET" && r.URL.Query().Get("k") == a.token) { // k в адресе — для <img>
 			http.Error(w, "forbidden", 403)
 			return
 		}
@@ -423,6 +423,7 @@ func (a *App) routes() http.Handler {
 		jw(w, statsAggregate(d, time.Now()))
 	})
 	a.api(mux, "/api/discover", a.hDiscover)
+	a.api(mux, "/api/img", a.hImg)
 	a.api(mux, "/api/save/png", a.hSavePNG)
 	a.api(mux, "/api/exit", func(w http.ResponseWriter, r *http.Request) {
 		jw(w, map[string]any{"ok": true})
@@ -563,6 +564,7 @@ func main() {
 			time.Sleep(30 * time.Minute)
 		}
 	}()
+	go a.discoverRefresh(false) // подборка для главного экрана готовится заранее
 	srv := &http.Server{Handler: a.routes()}
 	go func() { _ = srv.Serve(ln) }()
 	addr := fmt.Sprintf("127.0.0.1:%d", a.port)
