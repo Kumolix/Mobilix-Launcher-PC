@@ -74,7 +74,9 @@ function applyTheme() {
   r.setProperty("--hi", mix(act, p.accent, 0.55));
   const light = cu ? lum(p.bg) > .5 : s.light;
   r.setProperty("--shadow", light ? "rgba(0,0,0,.22)" : "rgba(0,0,0,.45)");
-  $("#aurora").classList.toggle("off", !s.aurora);
+  $("#aurora").classList.toggle("off", !s.aurora && s.look !== "glass");
+  document.body.classList.toggle("look-min", s.look === "min");
+  document.body.classList.toggle("look-glass", s.look === "glass");
   const tint = cu ? p.accent : null;
   if (window.ICON_TINT !== tint) { window.ICON_TINT = tint; try { buildMenus(); renderFxBtns(); } catch (e) {} }
 }
@@ -436,9 +438,11 @@ PAGES.account = () => {
   out.push(group(t("Вход", "Sign in"), true,
     row(t("Текущий вход", "Current sign-in"), ely ? t("Игра запускается с вашим аккаунтом Ely.by, скин берётся с Ely.by.", "The game starts with your Ely.by account; the skin comes from Ely.by.") : t("Автономный режим: игра запускается без аккаунта.", "Offline mode: the game starts without an account."),
       h("span", { class: "tag" }, loginLabel())),
+    acc.ely ? row(t("Режим", "Mode"), t("Переключение без выхода из аккаунта.", "Switch without signing out."),
+      seg([["offline", t("Автономный", "Offline")], ["ely", "Ely.by"]], ely ? "ely" : "offline", async v => { S.account = await api("account/mode", { mode: v }); await refresh(); renderChrome(); renderPage(); loadSkin(); })) : null,
     row(t("Ник", "Nickname"), ely ? acc.name : t("3–16 символов: латиница, цифры и _.", "3–16 characters: Latin letters, digits and _."),
       nick, h("button", { class: "btn pri", disabled: ely, onclick: async () => { await save({ nick: nick.value }); renderChrome(); renderPage(); loadSkin(); } }, t("Применить", "Apply"))),
-    ely
+    acc.ely
       ? row("Ely.by", t("Выйти из аккаунта", "Sign out"), h("button", { class: "btn dng", onclick: async () => { await api("account/logout", {}); await refresh(); renderChrome(); renderPage(); loadSkin(); } }, t("Выйти", "Sign out")))
       : row("Ely.by", t("Войти через аккаунт Ely.by", "Sign in with your Ely.by account"), h("button", { class: "btn pri", onclick: elyForm }, t("Войти", "Sign in"))),
     row("Microsoft", t("Вход через Microsoft пока недоступен в этой версии.", "Microsoft sign-in is not available in this version yet."), h("button", { class: "btn", disabled: true }, t("Недоступно", "Unavailable")))));
@@ -512,6 +516,8 @@ PAGES.settings = () => {
       row(t("Меню", "Menu"), t("Боковое — панель иконок слева, раскрывается при наведении. Нижнее — панель по центру внизу.", "Side — an icon rail on the left that expands on hover. Bottom — a dock in the centre."),
         seg([["bottom", t("Нижнее", "Bottom")], ["side", t("Боковое", "Side")]], s.menuType, async v => { await save({ menuType: v }); buildMenus(); renderPage(); })),
       row(t("Лаунчер на весь экран", "Launcher fullscreen"), t("Также переключается клавишей F11.", "Also toggled with F11."), h("button", { class: "btn", onclick: () => api("window/fullscreen", {}).catch(() => {}) }, t("Переключить", "Toggle"))),
+      row(t("Стиль интерфейса", "Interface style"), t("Минимал — плоский, без эффектов. Стекло — матовые полупрозрачные панели с размытием.", "Minimal — flat, no effects. Glass — frosted translucent panels with blur."),
+        seg([["", t("Классика", "Classic")], ["min", t("Минимал", "Minimal")], ["glass", t("Стекло", "Glass")]], s.look || "", async v => { await save({ look: v }); applyTheme(); })),
       row(t("Анимированный фон", "Animated background"), null, sw(s.aurora, async v => { await save({ aurora: v }); applyTheme(); })),
       row(t("Язык", "Language"), null, seg([["ru", "Русский"], ["en", "English"]], s.lang, async v => { await save({ lang: v }); relang(); }))));
   }

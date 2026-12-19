@@ -387,3 +387,24 @@ h3.sec { margin:18px 0 6px; font-size:14px; color:var(--dim); font-weight:600; t
 @keyframes growy { from { transform:scaleY(0); } }
 .hax { display:flex; justify-content:space-between; width:100%; max-width:360px; font-size:11px; color:var(--dim); }
 @media (prefers-reduced-motion: reduce) { .blob, .blobin, .stbody, .stbar, .hist i, .stbar .b i { animation:none !important; } .stbar { opacity:1; } }
+
+/* ---- стиль «Минимал» ---- */
+body.look-min #aurora { display:none; }
+body.look-min .grp, body.look-min .card, body.look-min .modal, body.look-min .dock, body.look-min .btn, body.look-min .seg { box-shadow:none !important; border-color:transparent; }
+body.look-min .grp, body.look-min .card, body.look-min .dock, body.look-min .modal { border-radius:12px; background:var(--chip2); }
+body.look-min .btn, body.look-min .seg { border-radius:8px; }
+body.look-min .seg button { border-radius:6px; }
+body.look-min .dock .cell:hover { transform:none; }
+body.look-min #skinCard { background:var(--chip2); }
+body.look-min *, body.look-min *::before, body.look-min *::after { animation-duration:.01ms !important; transition-duration:.01ms !important; }
+
+/* ---- стиль «Стекло»: матовое размытие поверх мягкого градиента ---- */
+body.look-glass { background:linear-gradient(145deg, color-mix(in srgb,var(--accent) 14%,var(--bg)), var(--bg) 55%, color-mix(in srgb,var(--accent) 8%,var(--bg))); }
+body.look-glass #aurora i { opacity:.5 !important; filter:blur(70px); }
+body.look-glass .grp, body.look-glass .card, body.look-glass .modal, body.look-glass .dock, body.look-glass #skinCard, body.look-glass .conv, body.look-glass .evt, body.look-glass .dcard, body.look-glass #statTop .sv, body.look-glass #pageLayer {
+  background:linear-gradient(135deg, rgba(255,255,255,.12), rgba(255,255,255,.04)) !important;
+  -webkit-backdrop-filter:blur(22px) saturate(1.5); backdrop-filter:blur(22px) saturate(1.5);
+  border:1px solid rgba(255,255,255,.16) !important;
+  box-shadow:0 8px 32px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.22) !important; }
+body.look-glass .btn:not(.pri):not(.dng), body.look-glass .seg { background:rgba(255,255,255,.10); border:1px solid rgba(255,255,255,.12); }
+body.look-glass .btn.pri, body.look-glass .seg button.on { background:linear-gradient(135deg, color-mix(in srgb,var(--act) 85%,#fff), var(--act)); box-shadow:inset 0 1px 0 rgba(255,255,255,.35); }

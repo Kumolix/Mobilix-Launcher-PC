@@ -47,6 +47,7 @@ type CTheme struct {
 
 type Settings struct {
 	Lang        string   `json:"lang"`     // ru | en
+	Look        string   `json:"look"`     // "" классика | min | glass
 	Style       string   `json:"style"`    // new (графит) | old (классика, зелёный)
 	Light       bool     `json:"light"`    // светлая тема
 	MenuType    string   `json:"menuType"` // side (по наведению) | bottom
@@ -221,7 +222,7 @@ func (a *App) routes() http.Handler {
 	a.api(mux, "/api/state", func(w http.ResponseWriter, r *http.Request) {
 		jw(w, map[string]any{
 			"version": appVersion, "settings": a.settings(), "installed": a.installedVersions(),
-			"ramMb": totalRAMMB(), "dataDir": a.dataDir, "update": a.updateTag, "account": a.account().public(), "cf": cfKey != "", "os": runtime.GOOS,
+			"ramMb": totalRAMMB(), "dataDir": a.dataDir, "update": a.updateTag, "account": a.accountPublic(), "cf": cfKey != "", "os": runtime.GOOS,
 			"status": a.status(),
 		})
 	})
@@ -281,7 +282,7 @@ func (a *App) routes() http.Handler {
 	a.api(mux, "/api/worlds", a.hWorlds)
 	a.api(mux, "/api/backups", a.hBackups)
 	a.api(mux, "/api/backups/restore", a.hRestore)
-	a.api(mux, "/api/account", func(w http.ResponseWriter, r *http.Request) { jw(w, a.account().public()) })
+	a.api(mux, "/api/account", func(w http.ResponseWriter, r *http.Request) { jw(w, a.accountPublic()) })
 	a.api(mux, "/api/account/ely", func(w http.ResponseWriter, r *http.Request) {
 		var b struct{ User, Pass, Code string }
 		if readBody(r, &b) != nil || b.User == "" || b.Pass == "" {
@@ -298,7 +299,24 @@ func (a *App) routes() http.Handler {
 			jerr(w, 401, err.Error())
 			return
 		}
-		jw(w, a.account().public())
+		jw(w, a.accountPublic())
+	})
+	a.api(mux, "/api/account/mode", func(w http.ResponseWriter, r *http.Request) {
+		var b struct{ Mode string `json:"mode"` }
+		_ = readBody(r, &b)
+		ac := a.accountRaw()
+		if b.Mode == "ely" && ac.Type == "ely" {
+			ac.Off = false
+			a.saveAccount(ac)
+			a.saveSettings(func(s *Settings) { s.SkinSrc = "ely"; s.SkinNick = "" })
+		} else if b.Mode == "offline" {
+			if ac.Type == "ely" {
+				ac.Off = true
+				a.saveAccount(ac)
+			}
+			a.saveSettings(func(s *Settings) { s.SkinSrc = "mojang" })
+		}
+		jw(w, a.accountPublic())
 	})
 	a.api(mux, "/api/account/logout", func(w http.ResponseWriter, r *http.Request) {
 		a.saveAccount(Account{})

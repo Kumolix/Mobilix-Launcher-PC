@@ -24,11 +24,33 @@ type Account struct {
 	UUID   string `json:"uuid"`
 	Token  string `json:"token"`
 	Client string `json:"client"`
+	Off    bool   `json:"off"` // вошли, но играем в автономном режиме
 }
 
 func (a *App) accountFile() string { return a.path("account.json") }
 
+// account — активный аккаунт (пустой тип, если выбран автономный режим).
 func (a *App) account() Account {
+	ac := a.accountRaw()
+	if ac.Off {
+		return Account{}
+	}
+	return ac
+}
+
+func (a *App) accountPublic() map[string]any {
+	ac := a.accountRaw()
+	m := ac.public()
+	if ac.Off {
+		m["type"] = ""
+		m["name"] = ""
+	}
+	m["ely"] = ac.Type == "ely"
+	m["elyName"] = ac.Name
+	return m
+}
+
+func (a *App) accountRaw() Account {
 	var ac Account
 	if b, err := os.ReadFile(a.accountFile()); err == nil {
 		_ = json.Unmarshal(b, &ac)
@@ -105,7 +127,7 @@ func (a *App) elyLogin(ctx context.Context, user, pass string) error {
 	if json.Unmarshal(text, &j) != nil || j.Token == "" || j.Profile.ID == "" {
 		return errors.New(a.tr("Ely.by вернул неожиданный ответ", "Ely.by returned an unexpected reply"))
 	}
-	a.saveAccount(Account{Type: "ely", Name: j.Profile.Name, UUID: j.Profile.ID, Token: j.Token, Client: ac.Client})
+	a.saveAccount(Account{Type: "ely", Name: j.Profile.Name, UUID: j.Profile.ID, Token: j.Token, Client: ac.Client, Off: false})
 	a.saveSettings(func(s *Settings) { s.SkinSrc = "ely"; s.SkinNick = "" })
 	return nil
 }
