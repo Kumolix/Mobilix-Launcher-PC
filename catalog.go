@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -391,7 +392,92 @@ func (a *App) hCfCats(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
+// hCatSearch: выдача без поискового запроса кэшируется на диске (мгновенное открытие каталога), обновляется в фоне;
+// при запуске лаунчера главные страницы каталога прогреваются заранее.
+func (a *App) catCacheFile(q url.Values) string {
+	e := a.settings().effFor(q.Get("build"))
+	v := url.Values{}
+	for k, x := range q {
+		v[k] = x
+	}
+	v.Set("_e", e.MC+"|"+e.Loader)
+	sum := sha1.Sum([]byte(v.Encode()))
+	return a.path("cache", "cat", hex.EncodeToString(sum[:])+".json")
+}
+
+func (a *App) catRun(raw string) (int, []byte) {
+	rec := httptest.NewRecorder()
+	a.hCatSearchRun(rec, httptest.NewRequest("GET", "/api/catalog/search?"+raw, nil))
+	return rec.Code, rec.Body.Bytes()
+}
+
+func (a *App) catWarm(raw string) {
+	q, _ := url.ParseQuery(raw)
+	code, b := a.catRun(raw)
+	if code == 200 {
+		f := a.catCacheFile(q)
+		_ = os.MkdirAll(filepath.Dir(f), 0o755)
+		_ = os.WriteFile(f, b, 0o644)
+	}
+}
+
+func (a *App) catWarmAll() {
+	time.Sleep(2 * time.Second)
+	for _, t := range []string{"mod", "modpack", "resourcepack", "shader"} {
+		a.catWarm("src=modrinth&type=" + t + "&q=&filter=1&offset=0")
+	}
+}
+
 func (a *App) hCatSearch(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	if q.Get("q") != "" || q.Get("src") == "curseforge" || q.Get("type") == "installed" {
+		a.hCatSearchRun(w, r)
+		return
+	}
+	f := a.catCacheFile(q)
+	if st, err := os.Stat(f); err == nil {
+		if b, err := os.ReadFile(f); err == nil && json.Valid(b) {
+			if time.Since(st.ModTime()) > 10*time.Minute {
+				go a.catWarm(r.URL.RawQuery)
+			}
+			var res struct {
+				Hits  []hit `json:"hits"`
+				Total int   `json:"total"`
+				CF    bool  `json:"cf"`
+			}
+			if json.Unmarshal(b, &res) == nil {
+				src, typ := q.Get("src"), q.Get("type")
+				if src == "" {
+					src = a.settings().ModSource
+				}
+				idx := readIdx(a.gameDirE(a.settings().effFor(q.Get("build"))))
+				catJobs.Lock()
+				for i := range res.Hits {
+					res.Hits[i].Installing = catJobs.m[jobKey(src, typ, res.Hits[i].ID, "")] == "busy"
+					res.Hits[i].Installed = typ == "modpack" && a.packHave(jobKey(src, typ, res.Hits[i].ID, ""))
+					for k := range idx {
+						if strings.HasPrefix(k, idxKey(src, typ, res.Hits[i].ID, "")) {
+							res.Hits[i].Installed = true
+						}
+					}
+				}
+				catJobs.Unlock()
+				jw(w, res)
+				return
+			}
+		}
+	}
+	code, b := a.catRun(r.URL.RawQuery)
+	if code == 200 {
+		_ = os.MkdirAll(filepath.Dir(f), 0o755)
+		_ = os.WriteFile(f, b, 0o644)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_, _ = w.Write(b)
+}
+
+func (a *App) hCatSearchRun(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	typ := q.Get("type")
 	if _, ok := typeDirs[typ]; !ok {

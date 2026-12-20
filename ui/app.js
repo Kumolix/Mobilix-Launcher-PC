@@ -68,6 +68,7 @@ function applyTheme() {
   const s = S.settings, cu = curCustom();
   const p = cu ? themeFrom(cu.colors) : PAL[(s.style === "old" ? "old" : "new") + "-" + (s.light ? "light" : "dark")];
   const r = document.documentElement.style;
+  r.setProperty("--z", String(Math.min(1.6, Math.max(.7, (s.uiScale || 100) / 100))));
   for (const [k, v] of Object.entries(p)) r.setProperty("--" + k, v);
   const act = cu ? mix(p.accent, "#000000", .28) : "#2EA84F";
   r.setProperty("--act", act);
@@ -91,11 +92,11 @@ async function save(patch) {
 // ---------- меню ----------
 const MENU = [
   { id: "account", ru: "Аккаунт", en: "Account", ico: "USER" },
+  { id: "settings", ru: "Настройки", en: "Settings", ico: "GEAR" },
   { id: "downloads", ru: "Загрузки", en: "Downloads", ico: "VERS" },
+  { id: "wipe", ru: "Удалить скачанное", en: "Delete downloads", ico: "TRASH", pal: TRASH_PAL },
   { id: "net", ru: "Сеть", en: "Network", ico: "NET" },
   { id: "social", ru: "Соцсети", en: "Social", ico: "CHAT" },
-  { id: "settings", ru: "Настройки", en: "Settings", ico: "GEAR" },
-  { id: "wipe", ru: "Удалить скачанное", en: "Delete downloads", ico: "TRASH", pal: TRASH_PAL },
   { id: "lang", ru: "Язык", en: "Language", ico: "GLOBE", badge: true },
 ];
 
@@ -137,7 +138,7 @@ function buildMenus() {
     const dock = h("div", { class: "dock" });
     for (const m of MENU) {
       dock.append(h("div", { class: "cell" + (page === m.id ? " cur" : ""), "data-l": t(m.ru, m.en), onclick: () => menuAction(m.id) },
-        pixIcon(m.ico, m.pal || MENU_PAL, 3)));
+        pixIcon(m.ico, m.pal || MENU_PAL, 4)));
     }
     slot.append(dock);
   }
@@ -349,7 +350,7 @@ async function loadSkin() {
     const url = URL.createObjectURL(await r.blob());
     const img = new Image();
     await new Promise((ok, bad) => { img.onload = ok; img.onerror = bad; img.src = url; });
-    if (tok === skinTok) Skin3D.setSkin(img, s.skinModel, hint);
+    if (tok === skinTok) { SKIN_IMG = img; Skin3D.setSkin(img, s.skinModel, hint); }
   } catch (e) { if (tok === skinTok) Skin3D.setSkin(null, 0, ""); }
   done();
 }
@@ -517,6 +518,8 @@ PAGES.settings = () => {
       row(t("Меню", "Menu"), t("Боковое — панель иконок слева, раскрывается при наведении. Нижнее — панель по центру внизу.", "Side — an icon rail on the left that expands on hover. Bottom — a dock in the centre."),
         seg([["bottom", t("Нижнее", "Bottom")], ["side", t("Боковое", "Side")]], s.menuType, async v => { await save({ menuType: v }); buildMenus(); renderPage(); })),
       row(t("Лаунчер на весь экран", "Launcher fullscreen"), t("Также переключается клавишей F11.", "Also toggled with F11."), h("button", { class: "btn", onclick: () => api("window/fullscreen", {}).catch(() => {}) }, t("Переключить", "Toggle"))),
+      row(t("Размер интерфейса", "Interface size"), t("Крупнее — удобнее читать, мельче — больше помещается (например, модов в каталоге).", "Larger is easier to read, smaller fits more (e.g. mods in the catalog)."),
+        seg([[80, "80%"], [90, "90%"], [100, "100%"], [115, "115%"], [130, "130%"], [150, "150%"]], s.uiScale || 100, async v => { await save({ uiScale: +v }); applyTheme(); Skin3D.fit(); })),
       row(t("Стиль интерфейса", "Interface style"), t("Минимал — плоский, без эффектов. Стекло — матовые полупрозрачные панели с размытием.", "Minimal — flat, no effects. Glass — frosted translucent panels with blur."),
         seg([["", t("Классика", "Classic")], ["min", t("Минимал", "Minimal")], ["glass", t("Стекло", "Glass")]], s.look || "", async v => { await save({ look: v }); applyTheme(); })),
       row(t("Анимированный фон", "Animated background"), null, sw(s.aurora, async v => { await save({ aurora: v }); applyTheme(); })),
@@ -1280,7 +1283,7 @@ function renderEvents() {
     box.append(h("button", { class: "evt" + (s.fxOn ? "" : " off"), title: t("Праздничные эффекты", "Holiday effects"), onclick: async () => { await save({ fxOn: !s.fxOn }); renderEvents(); fxStart(); } },
       pixIcon(nm, pal, 2), t("Эффекты: ", "Effects: ") + (s.fxOn ? t("вкл", "on") : t("выкл", "off"))));
   }
-  if (wrapSeason()) box.append(h("button", { class: "evt" + (wrapSeen() ? "" : " blink"), onclick: openWrap }, svgStar(), t("Итоги ", "Wrapped ") + wrapYear()));
+  if (wrapSeason() && wrapAvail()) box.append(h("button", { class: "evt" + (wrapSeen() ? "" : " blink"), onclick: openWrap }, svgStar(), t("Итоги ", "Wrapped ") + wrapYear()));
   if (S.update) box.append(h("button", { class: "evt upd", onclick: updateModal }, t("Обновление ", "Update ") + S.update, h("b", null, t("Скачать", "Download"))));
   box.classList.toggle("hidden", !box.children.length);
 }
@@ -1300,6 +1303,54 @@ function wrapSeason() {
 const wrapYear = () => { const d = new Date(); return d.getMonth() === 0 ? d.getFullYear() - 1 : d.getFullYear(); };
 function wrapSeen() { try { return localStorage.getItem("wrapSeen" + wrapYear()) === "1"; } catch (e) { return false; } }
 function renderWrapBtn() { renderEvents(); }
+// итоги года не показываем тем, кто начал играть после 25 декабря этого года (мало данных); уже виденные не убираем
+function wrapAvail() {
+  try { if (sessionStorage.getItem("wrapForce") === "1") return true; } catch (e) {}
+  if (wrapSeen()) return true;
+  if (!STAT) return false;
+  return STAT.since < new Date(wrapYear(), 11, 25).getTime() / 1000;
+}
+// плоские пиксельные значки для итогов
+const PXA = {
+  clock: [["...oooooo...", "..oggggggo..", ".ogwwwhwwgo.", "ogwwwwhwwwgo", "ogwwwwhwwwgo", "ogwwwwhhhwgo", "ogwwwwwwwwgo", "ogwwwwwwwwgo", ".ogwwwwwwgo.", "..oggggggo..", "...oooooo..."], { o: "#4a2f14", g: "#e8b43a", w: "#f6e6a8", h: "#2b2b2b" }],
+  hourglass: [["oooooooo", "oggggggo", ".osssso.", "..osso..", "...oo...", "..osso..", ".osssso.", "oggggggo", "oooooooo"], { o: "#3a2412", g: "#a8692f", s: "#f0c75e" }],
+  flame: [["....o....", "...oyo.o.", "..oyyoyo.", "..oyyyyyo", ".oyrrrryo", ".oyrwwryo", ".oyrwwryo", "..oyrrryo", "...ooooo."], { o: "#b3360b", y: "#ffb21a", r: "#ff6a1a", w: "#fff3a0" }],
+  star: [[".....o.....", "....oyo....", "....oyo....", "ooooyyyoooo", ".oyyyyyyyo.", "..oyyyyyo..", "...oyyyo...", "..oyyoyyo..", "..oyo.oyo..", ".oyo...oyo.", ".oo.....oo."], { o: "#a8741a", y: "#ffd83a" }],
+  forge: [["oooooooooooo", "oEEEEEEEEEEo", ".oLLLLLLLLo.", "..oGGGGGGo..", "...oGGGGo...", "...oGGGGo...", "..oGGGGGGo..", ".oGGGGGGGGo.", ".oooooooooo."], { o: "#22262b", E: "#d9622b", L: "#9aa0a6", G: "#5b6068" }],
+  neoforge: [["o..........o", "oo........oo", "oOo......oOo", "oOOooooooOOo", "oOOOOOOOOOOo", "oOkOOOOOOkOo", "owOOOOOOOOwo", ".owwOOOOwwo.", "..owwnnwwo..", "...oooooo..."], { o: "#8a3d10", O: "#e8782a", w: "#f5ede0", k: "#222", n: "#222" }],
+};
+function pxSvg(rows, pal, px) {
+  const W = rows[0].length, H = rows.length; let r = "";
+  rows.forEach((row, y) => [...row].forEach((c, x) => { if (pal[c]) r += `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${pal[c]}"/>`; }));
+  const d = document.createElement("div"); d.className = "pxi";
+  d.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W * px}" height="${H * px}" shape-rendering="crispEdges">${r}</svg>`; return d;
+}
+function pxFlat(name, px) {
+  if (name === "vanilla") { // плоская грань блока травы, без изометрии
+    const rows = [];
+    for (let y = 0; y < 14; y++) { let r = ""; for (let x = 0; x < 14; x++) { const n = (x * 7 + y * 13) % 5; r += y < 3 ? (n === 0 ? "G" : "g") : (y === 3 && x % 3 !== 1 ? "g" : (n === 1 ? "D" : "d")); } rows.push(r); }
+    return pxSvg(rows, { g: "#5da13a", G: "#44862a", d: "#8a5a33", D: "#6b4426" }, px);
+  }
+  if (name === "fabric") {
+    const rows = []; for (let y = 0; y < 12; y++) { let r = ""; for (let x = 0; x < 12; x++) { const e = x === 0 || y === 0 || x === 11 || y === 11, st = (x === 1 || y === 1 || x === 10 || y === 10) && (x + y) % 2 === 0;
+      const F = (x === 4 && y >= 3 && y <= 8) || (y === 3 && x >= 4 && x <= 7) || (y === 5 && x >= 4 && x <= 6); r += e ? "o" : st ? "s" : F ? "f" : "t"; } rows.push(r); }
+    return pxSvg(rows, { o: "#7d6c48", s: "#a08f66", t: "#e2d8bc", f: "#6b5a3a" }, px);
+  }
+  if (name === "quilt") {
+    const rows = []; for (let y = 0; y < 12; y++) { let r = ""; for (let x = 0; x < 12; x++) { const e = x === 0 || y === 0 || x === 11 || y === 11, m = x === 5 || x === 6 || y === 5 || y === 6; r += e ? "o" : m ? "s" : ((x < 6) === (y < 6) ? "a" : "b"); } rows.push(r); }
+    return pxSvg(rows, { o: "#6a4a86", s: "#f6eefb", a: "#e8c7f0", b: "#b07fd0" }, px);
+  }
+  const a = PXA[name] || PXA.forge; return pxSvg(a[0], a[1], px);
+}
+// голова игрока: лицо + второй слой (шляпа) из скина
+function headIcon(size) {
+  const c = document.createElement("canvas"); c.width = c.height = 8; c.className = "headc"; c.style.cssText = `width:${size}px;height:${size}px;image-rendering:pixelated;border-radius:14%`;
+  const x = c.getContext("2d"); x.imageSmoothingEnabled = false;
+  if (SKIN_IMG) { x.drawImage(SKIN_IMG, 8, 8, 8, 8, 0, 0, 8, 8); x.drawImage(SKIN_IMG, 40, 8, 8, 8, 0, 0, 8, 8); }
+  else { x.fillStyle = "#c68e6a"; x.fillRect(0, 0, 8, 8); x.fillStyle = "#4a2f1a"; x.fillRect(0, 0, 8, 2); x.fillStyle = "#fff"; x.fillRect(1, 4, 2, 1); x.fillRect(5, 4, 2, 1); x.fillStyle = "#3b3b9a"; x.fillRect(2, 4, 1, 1); x.fillRect(5, 4, 1, 1); x.fillStyle = "#8a5a3a"; x.fillRect(3, 6, 2, 1); }
+  return c;
+}
+let SKIN_IMG = null;
 // ---- «Итоги» в виде историй: загрузка, приветствие, автопереход со шкалой, счётчики, вопросы-заставки, графики
 const wrapArt = (kind, name, size) => { const pal = FX_PAL[kind][name]; pal.__fx = 1; return pixIcon(name, pal, size); };
 function wrapArchetype(g) {
@@ -1344,15 +1395,15 @@ async function openWrap() {
   const slides = [];
   slides.push({ dur: 1900, load: true, build: () => [blob(null, "dim"), h("div", { class: "stq pulse" }, t("Собираем твой год…", "Putting your year together…"))] });
   if (g.totalSec < 60) {
-    slides.push({ dur: 0, build: () => [blob(wrapArt("mcbday", "CREEPER", 6)), h("div", { class: "sttitle" }, t("Пока мало данных", "Not enough data yet")), h("div", { class: "stsub" }, t("Поиграйте немного — и здесь появятся ваши итоги.", "Play a little and your summary will show up here."))] });
+    slides.push({ dur: 0, build: () => [blob(headIcon(112)), h("div", { class: "sttitle" }, t("Пока мало данных", "Not enough data yet")), h("div", { class: "stsub" }, t("Поиграйте немного — и здесь появятся ваши итоги.", "Play a little and your summary will show up here."))] });
   } else {
-    slides.push({ dur: 0, intro: true, build: next => [blob(wrapArt("mcbday", "CREEPER", 6)), h("div", { class: "stsub" }, t("Привет, ", "Hi, ") + nick + "!"), h("div", { class: "sttitle" }, t("Твой год", "Your year")), h("div", { class: "sttitle ac" }, t("в Minecraft ", "in Minecraft ") + yr), h("button", { class: "stbtn", onclick: next }, t("Смотреть итоги →", "See my year →"))] });
+    slides.push({ dur: 0, intro: true, build: next => [blob(headIcon(112)), h("div", { class: "stsub" }, t("Привет, ", "Hi, ") + nick + "!"), h("div", { class: "sttitle" }, t("Твой год", "Your year")), h("div", { class: "sttitle ac" }, t("в Minecraft ", "in Minecraft ") + yr), h("button", { class: "stbtn", onclick: next }, t("Смотреть итоги →", "See my year →"))] });
     slides.push(q(t("Сколько ты провёл в игре?", "How long did you play?")));
-    slides.push({ dur: 6500, build: () => [blob(wrapArt("mcbday", "CREEPER", 5), "sm"), cnt("stnum", g.totalSec, fmtDur), h("div", { class: "stsub" }, t("в игре за это время", "in game")), h("div", { class: "stsub2" }, t("В среднем по ", "On average ") + fmtDur(g.avgSessionSec) + t(" за запуск · ", " per session · ") + g.sessions + t(" запусков", " sessions"))] });
-    slides.push({ dur: 7000, build: () => [h("div", { class: "sttitle sm" }, t("Любимая версия", "Favourite version")), blob(wrapArt("newyear", "SNOW", 5), "sm"), h("div", { class: "stnum" }, g.favVersion), bars(g.versions.map(x => ({ name: x.name, sec: x.sec })), x => fmtDur(x.sec))] });
+    slides.push({ dur: 6500, build: () => [blob(pxFlat("clock", 6), "sm"), cnt("stnum", g.totalSec, fmtDur), h("div", { class: "stsub" }, t("в игре за это время", "in game")), h("div", { class: "stsub2" }, t("В среднем по ", "On average ") + fmtDur(g.avgSessionSec) + t(" за запуск · ", " per session · ") + g.sessions + t(" запусков", " sessions"))] });
+    slides.push({ dur: 7000, build: () => [h("div", { class: "sttitle sm" }, t("Любимая версия", "Favourite version")), blob(pxFlat("star", 6), "sm"), h("div", { class: "stnum" }, g.favVersion), bars(g.versions.map(x => ({ name: x.name, sec: x.sec })), x => fmtDur(x.sec))] });
     slides.push(q(t("А что тебе по душе?", "What's your style?")));
-    slides.push({ dur: 7000, build: () => [h("div", { class: "sttitle sm" }, t("Любимый загрузчик", "Favourite loader")), blob(wrapArt("halloween", "PUMPKIN", 5), "sm"), h("div", { class: "stnum" }, loaderName(g.favLoader)), bars(g.loaders.map(x => ({ name: loaderName(x.name), sec: x.sec })), x => fmtDur(x.sec))] });
-    slides.push({ dur: 6500, build: () => [blob(wrapArt("aprilfools", "CHICKEN", 5), "sm"), cnt("stnum", g.bestStreak, v => v + ""), h("div", { class: "stsub" }, t("дней подряд — лучшая серия", "days in a row — best streak")), h("div", { class: "stmini" }, [[g.streak, t("сейчас", "now")], [g.daysPlayed, t("дней игры", "days played")], [g.sessions, t("запусков", "sessions")]].map(([v, l]) => h("div", null, h("b", null, String(v)), h("span", null, l))))] });
+    slides.push({ dur: 7000, build: () => [h("div", { class: "sttitle sm" }, t("Любимый загрузчик", "Favourite loader")), blob(pxFlat(g.favLoader || "vanilla", 6), "sm"), h("div", { class: "stnum" }, loaderName(g.favLoader)), bars(g.loaders.map(x => ({ name: loaderName(x.name), sec: x.sec })), x => fmtDur(x.sec))] });
+    slides.push({ dur: 6500, build: () => [blob(pxFlat("flame", 6), "sm"), cnt("stnum", g.bestStreak, v => v + ""), h("div", { class: "stsub" }, t("дней подряд — лучшая серия", "days in a row — best streak")), h("div", { class: "stmini" }, [[g.streak, t("сейчас", "now")], [g.daysPlayed, t("дней игры", "days played")], [g.sessions, t("запусков", "sessions")]].map(([v, l]) => h("div", null, h("b", null, String(v)), h("span", null, l))))] });
     slides.push(q(t("Когда ты играешь?", "When do you play?")));
     slides.push({ dur: 7500, build: () => {
       const mx = Math.max(1, ...g.hours);
@@ -1362,7 +1413,7 @@ async function openWrap() {
         h("div", { class: "stmini" }, [[ch.night + "%", t("ночью", "at night")], [ch.weekend + "%", t("в выходные", "on weekends")]].map(([v, l]) => h("div", null, h("b", null, v), h("span", null, l))))];
     } });
     slides.push(q(t("Один день.", "One day."), t("Один марафон.", "One marathon.")));
-    slides.push({ dur: 6000, build: () => [blob(wrapArt("halloween", "PUMPKIN", 5), "sm"), cnt("stnum", g.longestSec, fmtDur), h("div", { class: "stsub" }, t("самая длинная сессия", "your longest session"))] });
+    slides.push({ dur: 6000, build: () => [blob(pxFlat("hourglass", 6), "sm"), cnt("stnum", g.longestSec, fmtDur), h("div", { class: "stsub" }, t("самая длинная сессия", "your longest session"))] });
     slides.push({ dur: 0, last: true, build: () => {
       const cv = wrapCanvas(g, yr, loaderName, arch);
       const save = h("button", { class: "stbtn", onclick: async () => { try { const r = await api("save/png", { data: cv.toDataURL("image/png") }); toast(t("Сохранено: ", "Saved: ") + r.path); } catch (e) { toast(e.message); } } }, t("Сохранить PNG", "Save PNG"));
@@ -1394,6 +1445,11 @@ async function openWrap() {
   const nav = h("div", { class: "stnav" }, h("button", { onclick: () => go(i - 1 < 1 ? 1 : i - 1) }, "←"), cntEl, h("button", { onclick: () => go(i + 1) }, "→"));
   card.append(seg, h("div", { class: "sthead" }, h("span", { class: "brand" }, "Mobilix"), h("span", null, pauseBtn, h("button", { class: "stx", onclick: close }, "✕"))), body, nav,
     h("div", { class: "stfoot" }, t("Данные с ", "Data from ") + fmtDate(g.since) + t(" до ", " to ") + fmtDate(g.until) + t(". Статистика только на этом компьютере.", ". Stats stay on this computer.")));
+  body.onclick = e => {
+    if (e.target.closest("button,canvas,a")) return;
+    const r = card.getBoundingClientRect();
+    if (e.clientX < r.left + r.width / 2) go(i - 1 < 1 ? 1 : i - 1); else if (slides[i].dur > 0 || !slides[i].last) go(i + 1);
+  };
   L.append(card); L.onclick = e => { if (e.target === L) close(); };
   show();
 }

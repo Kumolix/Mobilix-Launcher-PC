@@ -47,6 +47,7 @@ type CTheme struct {
 
 type Settings struct {
 	Lang        string   `json:"lang"`     // ru | en
+	UIScale     int      `json:"uiScale"`
 	Look        string   `json:"look"`     // "" классика | min | glass
 	Style       string   `json:"style"`    // new (графит) | old (классика, зелёный)
 	Light       bool     `json:"light"`    // светлая тема
@@ -592,6 +593,7 @@ func main() {
 		}
 	}()
 	mrDiskDir = a.path("cache", "mr")
+	go a.catWarmAll()
 	go a.discoverRefresh(false) // подборка для главного экрана готовится заранее
 	srv := &http.Server{Handler: a.routes()}
 	go func() { _ = srv.Serve(ln) }()

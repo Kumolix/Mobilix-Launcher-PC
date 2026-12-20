@@ -422,16 +422,23 @@ body.look-glass .btn.pri, body.look-glass .seg button.on { background:linear-gra
 .tabs > .btn { margin-left:auto; align-self:center; }
 @media (max-width:860px) { .catbody { flex-direction:column; } .catbody .chips { width:100%; flex-direction:row; flex-wrap:wrap; position:static; max-height:none; } }
 
-/* нижнее меню ближе к мобильному: панель на всю ширину, иконки с подписями, активная вкладка подсвечена */
-.dock { width:min(100%,760px); padding:0 6px; border-radius:22px; height:70px; }
-.dock .cell { flex:1; width:auto; height:70px; flex-direction:column; gap:3px; border-radius:16px; }
-.dock .cell::after { content:attr(data-l); position:static; transform:none; background:none; border:0; padding:0; opacity:.75; font-size:10px; color:var(--dim); pointer-events:none; }
-.dock .cell:hover { transform:none; box-shadow:none; background:var(--chip); }
-.dock .cell:hover::after { opacity:1; }
-.dock .cell.cur { background:color-mix(in srgb,var(--act) 30%,var(--chip)); }
-.dock .cell.cur::after { color:var(--accent); opacity:1; font-weight:600; }
-#bottom { height:96px; }
-#dockSlot { width:100%; display:flex; justify-content:center; }
-.dock { width:min(100%,820px); }
-.dock .cell { min-width:0; }
-.dock .cell::after { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:0 2px; box-sizing:border-box; }
+
+
+/* нижнее меню: как раньше, но крупнее */
+.dock { height:76px; padding:0 12px; border-radius:28px; }
+.dock .cell { width:78px; height:76px; border-radius:20px; }
+#bottom { height:100px; }
+/* размер интерфейса (настройка) */
+html { height:100%; }
+body { zoom:var(--z,1); width:calc(100vw / var(--z,1)); height:calc(100vh / var(--z,1)); }
+#app { height:100%; }
+/* итоги: нажатие слева/справа листает */
+.stbody { cursor:pointer; }
+.stbody .stbtn, .stbody canvas { cursor:default; }
+.pxi { image-rendering:pixelated; display:block; }
+.headc { border-radius:50%; image-rendering:pixelated; }
+@media (max-height:700px) { #disc .dtrack:nth-child(2) { display:none; } }
+@media (max-height:560px) { #disc { display:none; } }
+body.look-min #playBtn { animation:none; box-shadow:none; background:var(--act); border-radius:12px; font-weight:600; }
+body.look-min #playBtn:hover { filter:brightness(1.1); }
+body.look-min .evt, body.look-min .dcard, body.look-min #statTop .sv { box-shadow:none; background:var(--chip2); border-color:transparent; }
