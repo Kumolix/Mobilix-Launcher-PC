@@ -395,7 +395,7 @@ func (a *App) hCfCats(w http.ResponseWriter, r *http.Request) {
 // hCatSearch: выдача без поискового запроса кэшируется на диске (мгновенное открытие каталога), обновляется в фоне;
 // при запуске лаунчера главные страницы каталога прогреваются заранее.
 func (a *App) catCacheFile(q url.Values) string {
-	e := a.settings().effFor(q.Get("build"))
+	e := a.catEff(a.settings(), q.Get("build"))
 	v := url.Values{}
 	for k, x := range q {
 		v[k] = x
@@ -488,7 +488,7 @@ func (a *App) hCatSearchRun(w http.ResponseWriter, r *http.Request) {
 	if src == "" {
 		src = s.ModSource
 	}
-	e := s.effFor(q.Get("build"))
+	e := a.catEff(s, q.Get("build"))
 	off, _ := strconv.Atoi(q.Get("offset"))
 	filter := q.Get("filter") == "1" && e.MC != ""
 	idx := readIdx(a.gameDirE(e))
@@ -839,7 +839,7 @@ func (a *App) hCatInstall(w http.ResponseWriter, r *http.Request) {
 		jw(w, map[string]any{"queued": true, "pack": true})
 		return
 	}
-	e := s.effFor(b.Build)
+	e := a.catEff(s, b.Build)
 	if e.MC == "" {
 		jerr(w, 400, a.tr("Сначала выберите версию игры", "Pick a game version first"))
 		return
@@ -996,7 +996,7 @@ func (a *App) hCatFiles(w http.ResponseWriter, r *http.Request) {
 	if src == "" {
 		src = s.ModSource
 	}
-	e := s.effFor(q.Get("build"))
+	e := a.catEff(s, q.Get("build"))
 	strict := q.Get("strict") == "1" && e.MC != ""
 	id := q.Get("id")
 	if id == "" {
@@ -1110,4 +1110,14 @@ func (a *App) packHave(key string) bool {
 		}
 	}
 	return false
+}
+
+// catEff — установка для каталога: с включённым Corelix (чистая Vanilla + бандл) каталог ведёт себя как для Fabric:
+// показываются и ставятся моды Fabric.
+func (a *App) catEff(s Settings, build string) Eff {
+	e := s.effFor(build)
+	if build == "" && s.Corelix && (e.Loader == "" || e.Loader == "vanilla") && e.MC != "" && a.corelixSupported(e.MC) {
+		e.Loader = "fabric"
+	}
+	return e
 }

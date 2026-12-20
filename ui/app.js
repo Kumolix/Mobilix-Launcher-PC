@@ -138,7 +138,7 @@ function buildMenus() {
     const dock = h("div", { class: "dock" });
     for (const m of MENU) {
       dock.append(h("div", { class: "cell" + (page === m.id ? " cur" : ""), "data-l": t(m.ru, m.en), onclick: () => menuAction(m.id) },
-        pixIcon(m.ico, m.pal || MENU_PAL, 4)));
+        pixIcon(m.ico, m.pal || MENU_PAL, 3)));
     }
     slot.append(dock);
   }
@@ -1243,8 +1243,8 @@ function renderDisc() {
   box.classList.remove("hidden");
   const lists = [DISC.filter((_, i) => i % 2 === 0), DISC.filter((_, i) => i % 2 === 1)];
   if (!lists[1].length) lists[1] = lists[0].slice().reverse();
-  const W = box.clientWidth || 640, gap = 10, cw = Math.floor((W - 2 * gap) / 3);
-  rows.forEach(r => { r.innerHTML = ""; r.classList.remove("run", "rev"); r.style.transform = ""; });
+  const W = box.clientWidth || (box.parentElement && box.parentElement.clientWidth) || 640, gap = 10, cw = Math.floor((W - 2 * gap) / 3);
+  rows.forEach(r => { r.innerHTML = ""; r.classList.remove("run", "rev"); r.style.transform = ""; r.classList.remove("discfade"); void r.offsetWidth; r.classList.add("discfade"); });
   if (reducedMotion()) {
     // без анимации: три карточки в строке сдвигаются на одну за то время, пока карточка прошла бы экран
     const draw = () => rows.forEach((r, k) => { r.innerHTML = ""; const L = lists[k]; for (let i = 0; i < 3 && i < L.length; i++) r.append(discCard(L[(discPos + i) % L.length], cw)); });
@@ -1271,6 +1271,13 @@ async function loadDisc() {
   const sig = DISC.map(x => x.id).join() + "|" + (reducedMotion() ? 1 : 0);
   if (sig !== discSig) { discSig = sig; renderDisc(); }
 }
+// при изменении ширины (окно, размер интерфейса) подборка пересобирается под новый размер карточек
+(function () {
+  let lastW = 0, tm = 0;
+  const box = document.getElementById("disc");
+  if (!box || !window.ResizeObserver) return;
+  new ResizeObserver(() => { const w = box.clientWidth; if (!w || Math.abs(w - lastW) < 24) return; lastW = w; clearTimeout(tm); tm = setTimeout(() => { if (DISC.length) renderDisc(); }, 250); }).observe(box);
+})();
 
 function renderTiles() { renderEvents(); }
 // события под ZeroTier: эффекты (праздничная неделя), «Итоги» (20 дек – 5 янв), обновление лаунчера
