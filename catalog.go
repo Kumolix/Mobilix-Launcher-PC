@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha1"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -60,7 +62,36 @@ type mrCached struct {
 }
 
 // mrGet опрашивает зеркало и официальный API одновременно и берёт первый успешный ответ; ответы кэшируются на 5 минут.
+// mrDiskDir — каталог дискового кэша выдачи Modrinth (без поискового запроса): открывается мгновенно, обновляется в фоне.
+var mrDiskDir string
+
+func mrDiskFile(path string) string {
+	sum := sha1.Sum([]byte(path))
+	return filepath.Join(mrDiskDir, hex.EncodeToString(sum[:])+".json")
+}
+
 func mrGet(ctx context.Context, s Settings, path string, v any) error {
+	disk := mrDiskDir != "" && strings.HasPrefix(path, "/search?query=&")
+	if disk {
+		if st, err := os.Stat(mrDiskFile(path)); err == nil {
+			if b, err := os.ReadFile(mrDiskFile(path)); err == nil && json.Valid(b) && json.Unmarshal(b, v) == nil {
+				if time.Since(st.ModTime()) > 10*time.Minute {
+					go func() {
+						var tmp any
+						rc, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+						defer cancel()
+						_ = mrGetNet(rc, s, path, &tmp)
+					}()
+				}
+				return nil
+			}
+		}
+	}
+	err := mrGetNet(ctx, s, path, v)
+	return err
+}
+
+func mrGetNet(ctx context.Context, s Settings, path string, v any) error {
 	bases := modrinthBases(s)
 	mrCacheMu.Lock()
 	if c, ok := mrCache[path]; ok && time.Since(c.at) < 5*time.Minute {
@@ -106,6 +137,10 @@ func mrGet(ctx context.Context, s Settings, path string, v any) error {
 					mrCache = map[string]mrCached{}
 				}
 				mrCache[path] = mrCached{time.Now(), r.b}
+				if mrDiskDir != "" && strings.HasPrefix(path, "/search?query=&") {
+					_ = os.MkdirAll(mrDiskDir, 0o755)
+					_ = os.WriteFile(mrDiskFile(path), r.b, 0o644)
+				}
 				mrCacheMu.Unlock()
 				return json.Unmarshal(r.b, v)
 			}
@@ -295,6 +330,67 @@ func (f cfFile) sha1() string {
 
 // ---------- поиск ----------
 
+func cleanIDs(s string) string {
+	var out []string
+	for _, x := range strings.Split(s, ",") {
+		if _, err := strconv.Atoi(strings.TrimSpace(x)); err == nil {
+			out = append(out, strings.TrimSpace(x))
+		}
+	}
+	return strings.Join(out, ",")
+}
+
+var (
+	cfCatMu sync.Mutex
+	cfCatC  = map[string][]byte{}
+)
+
+// hCfCats отдаёт категории CurseForge выбранного класса (мобы, оружие, оптимизация…).
+func (a *App) hCfCats(w http.ResponseWriter, r *http.Request) {
+	typ := r.URL.Query().Get("type")
+	cl := cfClass[typ]
+	if cl == 0 {
+		jw(w, map[string]any{"cats": []any{}})
+		return
+	}
+	key := strconv.Itoa(cl)
+	cfCatMu.Lock()
+	b, ok := cfCatC[key]
+	cfCatMu.Unlock()
+	if !ok {
+		var res struct {
+			Data []struct {
+				ID    int    `json:"id"`
+				Name  string `json:"name"`
+				Class int    `json:"classId"`
+				Top   int    `json:"parentCategoryId"`
+			} `json:"data"`
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		if err := cfDo(ctx, "GET", "/categories?gameId=432&classId="+key, nil, &res); err != nil {
+			jw(w, map[string]any{"cats": []any{}})
+			return
+		}
+		type c struct {
+			ID   int    `json:"id"`
+			Name string `json:"name"`
+		}
+		var out []c
+		for _, d := range res.Data {
+			if d.Top == cl { // только верхний уровень внутри класса
+				out = append(out, c{d.ID, d.Name})
+			}
+		}
+		b, _ = json.Marshal(map[string]any{"cats": out})
+		cfCatMu.Lock()
+		cfCatC[key] = b
+		cfCatMu.Unlock()
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(b)
+}
+
 func (a *App) hCatSearch(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	typ := q.Get("type")
@@ -324,6 +420,9 @@ func (a *App) hCatSearch(w http.ResponseWriter, r *http.Request) {
 		if q.Get("q") == "" {
 			v.Set("sortField", "2") // без запроса — по популярности
 			v.Set("sortOrder", "desc")
+		}
+		if ids := cleanIDs(q.Get("cats")); ids != "" {
+			v.Set("categoryIds", "["+ids+"]")
 		}
 		if filter {
 			v.Set("gameVersion", e.MC)

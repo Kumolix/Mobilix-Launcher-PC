@@ -413,3 +413,25 @@ body.look-glass .btn.pri, body.look-glass .seg button.on { background:linear-gra
 .chip { padding:5px 12px; border-radius:999px; border:1px solid var(--line); background:var(--chip2); color:var(--text); font-size:12px; cursor:pointer; }
 .chip:hover { background:var(--chip); }
 .chip.on { background:var(--accent); color:#06140c; border-color:var(--accent); font-weight:600; }
+
+.catbody { display:flex; gap:16px; align-items:flex-start; }
+.catmain { flex:1; min-width:0; }
+.catbody .chips { flex:none; width:172px; flex-direction:column; flex-wrap:nowrap; gap:4px; margin:0; position:sticky; top:0; max-height:calc(100vh - 260px); overflow:auto; }
+.catbody .chips .chead { font-size:12px; color:var(--dim); letter-spacing:.06em; text-transform:uppercase; padding:2px 6px 6px; }
+.catbody .chip { text-align:left; border-radius:12px; padding:8px 12px; }
+.tabs > .btn { margin-left:auto; align-self:center; }
+@media (max-width:860px) { .catbody { flex-direction:column; } .catbody .chips { width:100%; flex-direction:row; flex-wrap:wrap; position:static; max-height:none; } }
+
+/* нижнее меню ближе к мобильному: панель на всю ширину, иконки с подписями, активная вкладка подсвечена */
+.dock { width:min(100%,760px); padding:0 6px; border-radius:22px; height:70px; }
+.dock .cell { flex:1; width:auto; height:70px; flex-direction:column; gap:3px; border-radius:16px; }
+.dock .cell::after { content:attr(data-l); position:static; transform:none; background:none; border:0; padding:0; opacity:.75; font-size:10px; color:var(--dim); pointer-events:none; }
+.dock .cell:hover { transform:none; box-shadow:none; background:var(--chip); }
+.dock .cell:hover::after { opacity:1; }
+.dock .cell.cur { background:color-mix(in srgb,var(--act) 30%,var(--chip)); }
+.dock .cell.cur::after { color:var(--accent); opacity:1; font-weight:600; }
+#bottom { height:96px; }
+#dockSlot { width:100%; display:flex; justify-content:center; }
+.dock { width:min(100%,820px); }
+.dock .cell { min-width:0; }
+.dock .cell::after { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:0 2px; box-sizing:border-box; }

@@ -388,6 +388,7 @@ func (a *App) routes() http.Handler {
 		jw(w, map[string]any{"ok": true})
 	})
 	a.api(mux, "/api/catalog/search", a.hCatSearch)
+	a.api(mux, "/api/catalog/cfcats", a.hCfCats)
 	a.api(mux, "/api/catalog/install", a.hCatInstall)
 	a.api(mux, "/api/catalog/installed", a.hCatInstalled)
 	a.api(mux, "/api/catalog/remove", a.hCatRemove)
@@ -590,6 +591,7 @@ func main() {
 			time.Sleep(30 * time.Minute)
 		}
 	}()
+	mrDiskDir = a.path("cache", "mr")
 	go a.discoverRefresh(false) // подборка для главного экрана готовится заранее
 	srv := &http.Server{Handler: a.routes()}
 	go func() { _ = srv.Serve(ln) }()

@@ -103,6 +103,7 @@ function menuAction(id) {
   setDrawer(false);
   if (id === "wipe") return confirmWipe();
   if (id === "lang") return chooseLang();
+  if (page === id) return closePage();
   openPage(id);
 }
 
@@ -800,13 +801,19 @@ TABS.catalog = () => {
   };
   const filt = h("button", { class: "btn", onclick: openFilters }, "⚙ " + t("Фильтры", "Filters"));
   const chips = h("div", { class: "chips" });
-  function drawChips() {
+  async function drawChips() {
     chips.innerHTML = "";
-    const list = catSrc === "modrinth" ? CAT_PURPOSE[catType] : null;
-    if (!list) { chips.classList.add("hidden"); return; }
+    let list = null;
+    if (catSrc === "modrinth") list = (CAT_PURPOSE[catType] || []).map(([id, ru, en]) => [id, t(ru, en)]);
+    else if (catSrc === "curseforge" && S.cf) {
+      const src = catSrc, ty = catType;
+      try { const r = await api("catalog/cfcats?type=" + ty); if (src === catSrc && ty === catType) list = (r.cats || []).map(c => [String(c.id), c.name]); } catch (e) {}
+    }
+    if (!list || !list.length) { chips.classList.add("hidden"); return; }
     chips.classList.remove("hidden");
-    for (const [id, ru, en] of list) chips.append(h("button", { class: "chip" + (catCats.includes(id) ? " on" : ""), onclick: () => {
-      catCats = catCats.includes(id) ? catCats.filter(x => x !== id) : [...catCats, id]; drawChips(); run(true); } }, t(ru, en)));
+    chips.append(h("div", { class: "chead" }, t("Назначение", "Purpose")));
+    for (const [id, name] of list) chips.append(h("button", { class: "chip" + (catCats.includes(id) ? " on" : ""), onclick: () => {
+      catCats = catCats.includes(id) ? catCats.filter(x => x !== id) : [...catCats, id]; drawChips(); run(true); } }, name));
   }
   let off = 0;
   const instOnly = catType === "installed";
@@ -817,7 +824,7 @@ TABS.catalog = () => {
     if (catSrc === "curseforge" && !S.cf) { res.append(h("div", { class: "empty" }, t("CurseForge недоступен в этой сборке лаунчера.", "CurseForge is not available in this launcher build."))); return; }
     res.append(h("div", { class: "empty", id: "cload" }, "…"));
     try {
-      const r = await api("catalog/search?src=" + catSrc + "&type=" + catType + "&q=" + encodeURIComponent(catQ) + "&filter=" + (catFilter ? 1 : 0) + (catSrc === "modrinth" && catCats.length ? "&cats=" + catCats.join(",") : "") + "&offset=" + off + bq());
+      const r = await api("catalog/search?src=" + catSrc + "&type=" + catType + "&q=" + encodeURIComponent(catQ) + "&filter=" + (catFilter ? 1 : 0) + (catCats.length ? "&cats=" + catCats.join(",") : "") + "&offset=" + off + bq());
       $("#cload") && $("#cload").remove();
       if (!r.hits.length && !off) res.append(h("div", { class: "empty" }, t("Ничего не найдено", "Nothing found")));
       const have = new Set((S.settings.builds || []).map(b => b.name));
@@ -842,7 +849,7 @@ TABS.catalog = () => {
             watchCat(key + (world ? ":" + world : ""), btn, lbl);
           } catch (e) { btn.disabled = false; btn.textContent = lbl; toast(e.message); }
         };
-        res.append(h("div", { class: "cat" }, x.icon ? h("img", { src: x.icon, loading: "lazy" }) : h("div", { class: "noimg" }),
+        res.append(h("div", { class: "cat" }, x.icon ? h("img", { src: imgUrl(x.icon), loading: "lazy" }) : h("div", { class: "noimg" }),
           h("div", { class: "ti" }, h("b", null, x.title), h("span", null, x.description), h("span", null, x.author)),
           h("div", { class: "dl" }, fmtN(x.downloads) + " " + t("скач.", "dl")), btn));
       }
@@ -877,9 +884,10 @@ TABS.catalog = () => {
   more.onclick = () => run(false);
   const setVis = () => { const inst = catType === "installed"; filt.classList.toggle("hidden", inst || catType === "modpack"); q.classList.toggle("hidden", inst); srcBox.classList.toggle("hidden", inst); };
   const srcBox = h("div");
-  srcBox.append(seg(srcs, catSrc, v => { catSrc = v; drawChips(); run(true); }));
+  srcBox.append(seg(srcs, catSrc, v => { catSrc = v; catCats = []; drawChips(); run(true); }));
   const tb = tabs(types, catType, v => { catType = v; catCats = []; renderPage(true); });
-  root.append(tb, h("div", { class: "tools" }, srcBox, q), chips, filt, res, more);
+  tb.append(filt);
+  root.append(tb, h("div", { class: "catbody" }, chips, h("div", { class: "catmain" }, h("div", { class: "tools" }, srcBox, q), res, more)));
   setVis(); drawChips(); run(true);
   return root;
 };
@@ -1203,17 +1211,17 @@ async function loadStats() {
 const reducedMotion = () => (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) || !S.settings.aurora;
 let DISC = [], discTimer = 0, discPos = 0, discSig = "";
 const TYPE_RU = { mod: ["Мод", "Mod"], resourcepack: ["Ресурспак", "Resource pack"], shader: ["Шейдер", "Shader"] };
-const discImg = u => u && u.startsWith("https://cdn.modrinth.com/") ? "/api/img?k=" + encodeURIComponent(KEY) + "&u=" + encodeURIComponent(u) : u;
+const imgUrl = u => u && u.startsWith("https://cdn.modrinth.com/") ? "/api/img?k=" + encodeURIComponent(KEY) + "&u=" + encodeURIComponent(u) : u;
 function discCard(x, w) {
   const c = h("button", { class: "dcard", style: "width:" + w + "px", onclick: () => discOpen(x) },
-    h("img", { src: discImg(x.icon), loading: "lazy", alt: "" }),
+    h("img", { src: imgUrl(x.icon), loading: "lazy", alt: "" }),
     h("div", { class: "di" }, h("i", null, t(...TYPE_RU[x.type])), h("b", null, x.title), h("span", null, x.author + " · ↓" + fmtN(x.downloads))));
   return c;
 }
 function discOpen(x) {
   const inst = h("button", { class: "btn pri" }, t("Установить", "Install"));
   const close = modal(x.title, h("div", null,
-    h("div", { style: "display:flex;gap:12px;align-items:center;margin-bottom:8px" }, h("img", { src: discImg(x.icon), style: "width:56px;height:56px;border-radius:12px" }),
+    h("div", { style: "display:flex;gap:12px;align-items:center;margin-bottom:8px" }, h("img", { src: imgUrl(x.icon), style: "width:56px;height:56px;border-radius:12px" }),
       h("div", null, h("div", { style: "color:var(--accent);font-size:12px" }, t(...TYPE_RU[x.type])), h("div", { style: "color:var(--dim);font-size:13px" }, x.author + " · ↓" + fmtN(x.downloads)))),
     h("p", null, x.description)),
     [{ text: t("Закрыть", "Close") },
