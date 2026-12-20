@@ -374,6 +374,15 @@ func (a *App) hCatSearch(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		var purp []string
+		for _, c := range strings.Split(q.Get("cats"), ",") {
+			if c = strings.TrimSpace(c); c != "" && !strings.ContainsAny(c, "\":[]") {
+				purp = append(purp, "categories:"+c)
+			}
+		}
+		if len(purp) > 0 {
+			facets = append(facets, purp)
+		}
 		fb, _ := json.Marshal(facets)
 		var res struct {
 			Hits []struct {

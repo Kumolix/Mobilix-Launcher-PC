@@ -769,6 +769,13 @@ function installModal(mc, forBuild, onPick) {
 }
 
 // каталог
+const CAT_PURPOSE = {
+  mod: [["mobs", "Мобы", "Mobs"], ["equipment", "Оружие и броня", "Weapons & armor"], ["optimization", "Оптимизация", "Optimization"], ["magic", "Магия", "Magic"], ["technology", "Технологии", "Technology"], ["adventure", "Приключения", "Adventure"], ["worldgen", "Генерация мира", "World generation"], ["game-mechanics", "Механики", "Game mechanics"], ["food", "Еда", "Food"], ["decoration", "Декор", "Decoration"], ["storage", "Хранилища", "Storage"], ["transportation", "Транспорт", "Transport"], ["utility", "Утилиты", "Utility"], ["library", "Библиотеки", "Libraries"]],
+  modpack: [["adventure", "Приключения", "Adventure"], ["combat", "Бой / PvP", "Combat / PvP"], ["magic", "Магия", "Magic"], ["technology", "Технологии", "Technology"], ["lightweight", "Лёгкие", "Lightweight"], ["optimization", "Оптимизация", "Optimization"], ["quests", "Квесты", "Quests"], ["multiplayer", "Мультиплеер", "Multiplayer"]],
+  resourcepack: [["combat", "Бой", "Combat"], ["realistic", "Реализм", "Realistic"], ["cartoon", "Мультяшные", "Cartoon"], ["vanilla-like", "Как ваниль", "Vanilla-like"], ["modded", "Для модов", "Modded"], ["utility", "Утилиты", "Utility"]],
+  shader: [["realistic", "Реализм", "Realistic"], ["fantasy", "Фэнтези", "Fantasy"], ["vanilla-like", "Как ваниль", "Vanilla-like"], ["potato", "Слабые ПК", "Low-end PCs"], ["cursed", "Странные", "Cursed"]],
+};
+let catCats = [];
 let catType = "mod", catQ = "", catFilter = true, catHide = false, catSrc = null, catBuild = "";
 const bq = () => catBuild ? "&build=" + encodeURIComponent(catBuild) : "";
 TABS.catalog = () => {
@@ -792,6 +799,15 @@ TABS.catalog = () => {
       run(true); } }]);
   };
   const filt = h("button", { class: "btn", onclick: openFilters }, "⚙ " + t("Фильтры", "Filters"));
+  const chips = h("div", { class: "chips" });
+  function drawChips() {
+    chips.innerHTML = "";
+    const list = catSrc === "modrinth" ? CAT_PURPOSE[catType] : null;
+    if (!list) { chips.classList.add("hidden"); return; }
+    chips.classList.remove("hidden");
+    for (const [id, ru, en] of list) chips.append(h("button", { class: "chip" + (catCats.includes(id) ? " on" : ""), onclick: () => {
+      catCats = catCats.includes(id) ? catCats.filter(x => x !== id) : [...catCats, id]; drawChips(); run(true); } }, t(ru, en)));
+  }
   let off = 0;
   const instOnly = catType === "installed";
   async function run(reset) {
@@ -801,7 +817,7 @@ TABS.catalog = () => {
     if (catSrc === "curseforge" && !S.cf) { res.append(h("div", { class: "empty" }, t("CurseForge недоступен в этой сборке лаунчера.", "CurseForge is not available in this launcher build."))); return; }
     res.append(h("div", { class: "empty", id: "cload" }, "…"));
     try {
-      const r = await api("catalog/search?src=" + catSrc + "&type=" + catType + "&q=" + encodeURIComponent(catQ) + "&filter=" + (catFilter ? 1 : 0) + "&offset=" + off + bq());
+      const r = await api("catalog/search?src=" + catSrc + "&type=" + catType + "&q=" + encodeURIComponent(catQ) + "&filter=" + (catFilter ? 1 : 0) + (catSrc === "modrinth" && catCats.length ? "&cats=" + catCats.join(",") : "") + "&offset=" + off + bq());
       $("#cload") && $("#cload").remove();
       if (!r.hits.length && !off) res.append(h("div", { class: "empty" }, t("Ничего не найдено", "Nothing found")));
       const have = new Set((S.settings.builds || []).map(b => b.name));
@@ -861,10 +877,10 @@ TABS.catalog = () => {
   more.onclick = () => run(false);
   const setVis = () => { const inst = catType === "installed"; filt.classList.toggle("hidden", inst || catType === "modpack"); q.classList.toggle("hidden", inst); srcBox.classList.toggle("hidden", inst); };
   const srcBox = h("div");
-  srcBox.append(seg(srcs, catSrc, v => { catSrc = v; run(true); }));
-  const tb = tabs(types, catType, v => { catType = v; renderPage(true); });
-  root.append(tb, h("div", { class: "tools" }, srcBox, q), filt, res, more);
-  setVis(); run(true);
+  srcBox.append(seg(srcs, catSrc, v => { catSrc = v; drawChips(); run(true); }));
+  const tb = tabs(types, catType, v => { catType = v; catCats = []; renderPage(true); });
+  root.append(tb, h("div", { class: "tools" }, srcBox, q), chips, filt, res, more);
+  setVis(); drawChips(); run(true);
   return root;
 };
 // установки из каталога идут в фоне на стороне лаунчера; кнопки обновляются по опросу, даже если вкладку закрывали
@@ -1404,7 +1420,7 @@ async function init() {
   requestAnimationFrame(() => Skin3D.fit());
   fxStart();
   loadStats(); loadDisc(); loadCorelixMc(); renderTiles(); renderWrapBtn();
-  setInterval(loadStats, 60000); setInterval(loadDisc, 30 * 60000);
+  setInterval(loadStats, 60000); (function tick() { setTimeout(() => { loadDisc(); tick(); }, (5 + Math.random() * 5) * 60000); })();
   new ResizeObserver(() => Skin3D.fit()).observe($("#skinCard"));
   STATUS = S.status || STATUS; renderStatus();
   $("#btnExit").onclick = () => { api("exit", {}).finally(() => { try { window.close(); } catch (e) {} }); };

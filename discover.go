@@ -94,8 +94,8 @@ func (a *App) discoverFetch(ctx context.Context, s Settings, loader string) ([]d
 				list = append(list, discItem{typ, d.ProjectID, d.Title, d.Author, d.IconURL, d.Downloads, d.Description})
 			}
 			rand.Shuffle(len(list), func(x, y int) { list[x], list[y] = list[y], list[x] })
-			if len(list) > 8 {
-				list = list[:8]
+			if len(list) > 30 {
+				list = list[:30]
 			}
 			all[i] = list
 		}(i, typ)
@@ -146,7 +146,7 @@ func (a *App) discoverRefresh(force bool) {
 		loader = ""
 	}
 	c := a.discoverCache()
-	if !force && c.At > 0 && c.Loader == loader && len(c.Items) > 0 && time.Since(time.Unix(c.At, 0)) < 24*time.Hour {
+	if !force && c.At > 0 && c.Loader == loader && len(c.Items) > 0 && time.Since(time.Unix(c.At, 0)) < 6*time.Hour {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -165,7 +165,35 @@ func (a *App) discoverRefresh(force bool) {
 func (a *App) hDiscover(w http.ResponseWriter, r *http.Request) {
 	c := a.discoverCache()
 	go a.discoverRefresh(r.URL.Query().Get("fresh") == "1" && time.Since(time.Unix(c.At, 0)) > 10*time.Minute)
-	jw(w, map[string]any{"items": c.Items, "loading": len(c.Items) == 0 && atomic.LoadInt32(&discBusy) == 1})
+	jw(w, map[string]any{"items": discPick(c.Items, 8), "loading": len(c.Items) == 0 && atomic.LoadInt32(&discBusy) == 1})
+}
+
+// discPick выбирает случайные n карточек каждого типа и чередует типы: при каждом запросе набор другой.
+func discPick(items []discItem, n int) []discItem {
+	by := map[string][]discItem{}
+	var order []string
+	for _, it := range items {
+		if _, ok := by[it.Type]; !ok {
+			order = append(order, it.Type)
+		}
+		by[it.Type] = append(by[it.Type], it)
+	}
+	for _, t := range order {
+		l := by[t]
+		rand.Shuffle(len(l), func(x, y int) { l[x], l[y] = l[y], l[x] })
+		if len(l) > n {
+			by[t] = l[:n]
+		}
+	}
+	var out []discItem
+	for i := 0; i < n; i++ {
+		for _, t := range order {
+			if i < len(by[t]) {
+				out = append(out, by[t][i])
+			}
+		}
+	}
+	return out
 }
 
 // hImg отдаёт иконки Modrinth через лаунчер: быстрое зеркало и официальный CDN опрашиваются вместе, ответ кэшируется на диске.
