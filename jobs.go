@@ -33,6 +33,9 @@ func (s Settings) eff() Eff {
 	if s.Loader != "" && s.Loader != "vanilla" {
 		key = s.Loader + "-" + s.Selected
 	}
+	if s.Corelix && (s.Loader == "" || s.Loader == "vanilla") && s.Selected != "" {
+		key = "corelix-" + s.Selected // Corelix — отдельная установка со своими модами и мирами
+	}
 	if !s.Isolate || s.Selected == "" {
 		key = ""
 	}

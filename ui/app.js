@@ -156,13 +156,14 @@ function initHover() {
 const LOADERS = [["vanilla", "Vanilla"], ["fabric", "Fabric"], ["quilt", "Quilt"], ["forge", "Forge"], ["neoforge", "NeoForge"]];
 const loaderName = l => (LOADERS.find(x => x[0] === l) || LOADERS[0])[1];
 const vkey = (mc, l) => "ver:" + mc + "|" + (l || "vanilla");
-const instTitle = (mc, l) => mc + (l && l !== "vanilla" ? " • " + loaderName(l) : "");
+const instTitle = (mc, l, cx) => mc + (cx ? " • Corelix" : l && l !== "vanilla" ? " • " + loaderName(l) : "");
+const cxOn = s => !!(s.corelix && !s.build && s.selected && (!s.loader || s.loader === "vanilla") && CX_MC.includes(s.selected));
 
 function verTitle() {
   const s = S.settings;
   if (s.build) { const b = (s.builds || []).find(x => x.id === s.build); if (b) return b.name + " · " + instTitle(b.mc, b.loader); }
   if (!s.selected) return t("Выберите версию", "Pick a version");
-  return instTitle(s.selected, s.loader);
+  return instTitle(s.selected, s.loader, cxOn(s));
 }
 const hasSel = () => !!(S.settings.selected || S.settings.build);
 
@@ -248,8 +249,13 @@ async function toggleVerPopup(force) {
   try { list = (await api("installed")).list || []; } catch (e) {}
   if (!list.length && !(s.builds || []).length) p.append(h("div", { class: "it", style: "color:var(--dim);cursor:default" }, t("Скачанных версий пока нет", "No downloaded versions yet")));
   for (const x of list) {
-    const cur = !s.build && x.mc === s.selected && x.loader === (s.loader || "vanilla");
-    p.append(h("div", { class: "it" + (cur ? " cur" : ""), onclick: async () => { await save({ selected: x.mc, loader: x.loader, loaderVer: "", build: "" }); renderChrome(); toggleVerPopup(false); } }, instTitle(x.mc, x.loader)));
+    const van = x.loader === "vanilla", cxs = cxOn(s);
+    const cur = !s.build && x.mc === s.selected && x.loader === (s.loader || "vanilla") && !(van && cxs);
+    p.append(h("div", { class: "it" + (cur ? " cur" : ""), onclick: async () => { await save({ selected: x.mc, loader: x.loader, loaderVer: "", build: "", corelix: false }); renderChrome(); toggleVerPopup(false); } }, instTitle(x.mc, x.loader)));
+    if (van && CX_MC.includes(x.mc)) {
+      const c2 = !s.build && x.mc === s.selected && cxs;
+      p.append(h("div", { class: "it" + (c2 ? " cur" : ""), onclick: async () => { await save({ selected: x.mc, loader: "vanilla", loaderVer: "", build: "", corelix: true }); renderChrome(); toggleVerPopup(false); } }, instTitle(x.mc, "vanilla", true)));
+    }
   }
   if ((s.builds || []).length) {
     p.append(h("div", { class: "sepl" }));
@@ -706,22 +712,26 @@ TABS.versions = () => {
     if (!arr.length) listBox.append(h("div", { class: "empty" }, t("Ничего не найдено", "Nothing found")));
     for (const v of arr.slice(0, 250)) {
       const mc = v.id, got = LOADERS.map(x => x[0]).filter(l => has(mc, l));
-      const sel0 = !S.settings.build && S.settings.selected === mc ? (S.settings.loader || "vanilla") : null;
+      const cxOk = CX_MC.includes(mc);
+      const sel0 = !S.settings.build && S.settings.selected === mc ? (cxOn(S.settings) ? "corelix" : (S.settings.loader || "vanilla")) : null;
       const L = rowLoader[mc] || sel0 || got[0] || "vanilla";
-      const st = verState(vkey(mc, L)), have = has(mc, L);
+      const rl = L === "corelix" ? "vanilla" : L;
+      const st = verState(vkey(mc, rl)), have = has(mc, rl);
       const chips = h("div", { class: "lchips" });
-      for (const l of LOADERS.map(x => x[0])) {
-        const pend = verState(vkey(mc, l));
-        if (!has(mc, l) && !pend && !(l === L && !have && l !== "vanilla")) continue;
-        chips.append(h("button", { class: "tag chip" + (l === L ? " on" : "") + (pend ? " pend" : ""), onclick: () => { rowLoader[mc] = l; fill(); } }, loaderName(l)));
+      const lids = LOADERS.map(x => x[0]); if (cxOk) lids.splice(1, 0, "corelix");
+      for (const l of lids) {
+        const rr = l === "corelix" ? "vanilla" : l, pend = verState(vkey(mc, rr));
+        if (l === "corelix") { if (!has(mc, "vanilla") && !pend && L !== "corelix") continue; }
+        else if (!has(mc, l) && !pend && !(l === L && !have && l !== "vanilla")) continue;
+        chips.append(h("button", { class: "tag chip" + (l === L ? " on" : "") + (pend ? " pend" : ""), onclick: () => { rowLoader[mc] = l; fill(); } }, l === "corelix" ? "Corelix" : loaderName(l)));
       }
       chips.append(h("button", { class: "tag chip add", title: t("Другой загрузчик", "Another loader"), onclick: () => installModal(mc, null, (ld, lv) => queue(mc, ld, lv)) }, "+"));
       const cur = sel0 === L;
       let acts;
       if (st) acts = [h("button", { class: "btn", disabled: true }, st === "cur" ? t("Установка", "Installing") + (STATUS.percent >= 0 ? " " + STATUS.percent + "%" : "…") : t("В очереди", "Queued"))];
-      else if (have) acts = [h("button", { class: "btn dng", onclick: () => remove(mc, L) }, t("Удалить", "Delete")),
-        h("button", { class: "btn " + (cur ? "ok" : "pri"), disabled: cur, onclick: async () => { await save({ selected: mc, loader: L, loaderVer: "", build: "" }); renderChrome(); fill(); } }, cur ? "✓ " + t("Выбрано", "Selected") : t("Выбрать", "Select"))];
-      else acts = [h("button", { class: "btn pri", onclick: () => queue(mc, L, "") }, t("Скачать", "Download"))];
+      else if (have) acts = [...(L === "corelix" ? [] : [h("button", { class: "btn dng", onclick: () => remove(mc, rl) }, t("Удалить", "Delete"))]),
+        h("button", { class: "btn " + (cur ? "ok" : "pri"), disabled: cur, onclick: async () => { await save({ selected: mc, loader: rl, loaderVer: "", build: "", corelix: L === "corelix" }); renderChrome(); fill(); } }, cur ? "✓ " + t("Выбрано", "Selected") : t("Выбрать", "Select"))];
+      else acts = [h("button", { class: "btn pri", onclick: () => queue(mc, rl, "") }, t("Скачать", "Download"))];
       listBox.append(h("div", { class: "item" + (cur ? " sel" : "") }, h("span", { class: "nm" }, v.id), chips, ...acts));
     }
   };
@@ -1247,9 +1257,22 @@ function renderDisc() {
   rows.forEach(r => { r.innerHTML = ""; r.classList.remove("run", "rev"); r.style.transform = ""; r.classList.remove("discfade"); void r.offsetWidth; r.classList.add("discfade"); });
   if (reducedMotion()) {
     // без анимации: три карточки в строке сдвигаются на одну за то время, пока карточка прошла бы экран
-    const draw = () => rows.forEach((r, k) => { r.innerHTML = ""; const L = lists[k]; for (let i = 0; i < 3 && i < L.length; i++) r.append(discCard(L[(discPos + i) % L.length], cw)); });
-    draw();
-    if (DISC.length > 6) discTimer = setInterval(() => { if (!document.hidden && !box.matches(":hover")) { discPos++; draw(); } }, 5000);
+    // плавные «шаги»: раз в несколько секунд лента мягко сдвигается на одну карточку (без непрерывного движения)
+    const st = [0, 0], step = cw + gap;
+    rows.forEach((r, k) => {
+      const L = lists[k]; r.classList.add("stepped");
+      for (let j = 0; j < 2; j++) for (const x of L) r.append(discCard(x, cw));
+      r.style.transform = "translateX(" + (k === 1 ? -L.length * step : 0) + "px)";
+    });
+    if (DISC.length > 6) discTimer = setInterval(() => {
+      if (document.hidden || box.matches(":hover")) return;
+      rows.forEach((r, k) => {
+        const n = lists[k].length; st[k]++;
+        const pos = k === 0 ? -st[k] * step : -(n - st[k]) * step;
+        r.style.transition = "transform .9s cubic-bezier(.45,.05,.25,1)"; r.style.transform = "translateX(" + pos + "px)";
+        if (st[k] >= n) setTimeout(() => { st[k] = 0; r.style.transition = "none"; r.style.transform = "translateX(" + (k === 1 ? -n * step : 0) + "px)"; }, 950);
+      });
+    }, 4000);
     return;
   }
   rows.forEach((r, k) => {
@@ -1380,7 +1403,6 @@ function wrapChrono(g) {
   return { peak: pk, kind, night: Math.round(night * 100), weekend: Math.round(wk * 100), bestDay: dn[bd] };
 }
 function countUp(el, to, fmt, ms) {
-  if (reducedMotion()) { el.textContent = fmt(to); return; }
   const t0 = performance.now(), step = now => { const k = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - k, 3); el.textContent = fmt(Math.round(to * e)); if (k < 1 && el.isConnected) requestAnimationFrame(step); };
   requestAnimationFrame(step);
 }
@@ -1400,7 +1422,7 @@ async function openWrap() {
   const bars = (list, fmt) => { const mx = Math.max(1, ...list.map(x => x.sec)); return h("div", { class: "stbars" }, list.slice(0, 5).map((x, i) => h("div", { class: "stbar", style: "animation-delay:" + (i * 90) + "ms" }, h("span", { class: "n" }, x.name), h("span", { class: "b" }, h("i", { style: "width:" + Math.max(5, x.sec / mx * 100) + "%;animation-delay:" + (300 + i * 90) + "ms" })), h("span", { class: "v" }, fmt(x))))); };
   const q = (a, b) => ({ dur: 1700, cls: "q", build: () => [h("div", { class: "stq" }, a), b ? h("div", { class: "stq big" }, b) : null] });
   const slides = [];
-  slides.push({ dur: 1900, load: true, build: () => [blob(null, "dim"), h("div", { class: "stq pulse" }, t("Собираем твой год…", "Putting your year together…"))] });
+  slides.push({ dur: 0, load: true, build: () => [blob(null, "dim"), h("div", { class: "stq pulse" }, t("Собираем твой год…", "Putting your year together…"))] });
   if (g.totalSec < 60) {
     slides.push({ dur: 0, build: () => [blob(headIcon(112)), h("div", { class: "sttitle" }, t("Пока мало данных", "Not enough data yet")), h("div", { class: "stsub" }, t("Поиграйте немного — и здесь появятся ваши итоги.", "Play a little and your summary will show up here."))] });
   } else {
@@ -1431,9 +1453,15 @@ async function openWrap() {
   const seg = h("div", { class: "stseg" }), cntEl = h("span", null);
   const total = slides.length - 1; // без загрузки
   let i = 0, paused = false, t0 = 0, elapsed = 0, raf = 0;
-  const close = () => { cancelAnimationFrame(raf); L.classList.add("hidden"); L.innerHTML = ""; };
+  let closed = false;
+  const close = () => { closed = true; cancelAnimationFrame(raf); L.classList.add("hidden"); L.innerHTML = ""; };
   const pauseBtn = h("button", { class: "stx", title: t("Пауза", "Pause"), onclick: () => { paused = !paused; pauseBtn.textContent = paused ? "▶" : "❚❚"; t0 = performance.now(); } }, "❚❚");
-  const go = n => { i = Math.max(0, Math.min(slides.length - 1, n)); show(); };
+  let loading = true;
+  const go = n => { if (loading && n !== 1) return; i = Math.max(0, Math.min(slides.length - 1, n)); show(); };
+  // пока «Собираем твой год…» — минимум 2.6 с и ожидание ресурсов (шрифты, скин, иконки), пропустить нельзя
+  Promise.all([new Promise(r => setTimeout(r, 2600)), (document.fonts && document.fonts.ready) || 0, new Promise(r => { if (SKIN_IMG) return r(); setTimeout(r, 1500); }),
+    ...[...document.images].filter(im => !im.complete).map(im => new Promise(r => { im.onload = im.onerror = r; setTimeout(r, 2500); }))
+  ]).then(() => { loading = false; if (i === 0 && !closed) go(1); });
   function show() {
     const sl = slides[i]; elapsed = 0; t0 = performance.now(); body.innerHTML = ""; body.className = "stbody " + (sl.cls || "");
     body.append(...[].concat(sl.build(() => go(i + 1))).filter(Boolean));
@@ -1449,11 +1477,11 @@ async function openWrap() {
     else if (bar) bar.style.width = "100%";
     raf = requestAnimationFrame(tick);
   }
-  const nav = h("div", { class: "stnav" }, h("button", { onclick: () => go(i - 1 < 1 ? 1 : i - 1) }, "←"), cntEl, h("button", { onclick: () => go(i + 1) }, "→"));
+  const nav = h("div", { class: "stnav" }, h("button", { onclick: () => { if (!loading) go(i - 1 < 1 ? 1 : i - 1); } }, "←"), cntEl, h("button", { onclick: () => { if (!loading) go(i + 1); } }, "→"));
   card.append(seg, h("div", { class: "sthead" }, h("span", { class: "brand" }, "Mobilix"), h("span", null, pauseBtn, h("button", { class: "stx", onclick: close }, "✕"))), body, nav,
     h("div", { class: "stfoot" }, t("Данные с ", "Data from ") + fmtDate(g.since) + t(" до ", " to ") + fmtDate(g.until) + t(". Статистика только на этом компьютере.", ". Stats stay on this computer.")));
   body.onclick = e => {
-    if (e.target.closest("button,canvas,a")) return;
+    if (loading || i === 0 || e.target.closest("button,canvas,a")) return;
     const r = card.getBoundingClientRect();
     if (e.clientX < r.left + r.width / 2) go(i - 1 < 1 ? 1 : i - 1); else if (slides[i].dur > 0 || !slides[i].last) go(i + 1);
   };
