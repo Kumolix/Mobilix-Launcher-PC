@@ -53,6 +53,15 @@ func (a *App) routes() http.Handler {
 	fsrv := http.FileServer(http.FS(sub))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		// Windows иногда отдаёт .js как text/plain из реестра, и модули не загружаются; типы задаём сами
+		switch strings.ToLower(filepath.Ext(r.URL.Path)) {
+		case ".js", ".mjs":
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		case ".css":
+			w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		case ".svg":
+			w.Header().Set("Content-Type", "image/svg+xml")
+		}
 		fsrv.ServeHTTP(w, r)
 	})
 
@@ -67,7 +76,7 @@ func (a *App) routes() http.Handler {
 		jw(w, map[string]any{
 			"version": appVersion, "settings": a.settings(), "installed": a.installedVersions(),
 			"ramMb": totalRAMMB(), "dataDir": a.dataDir, "update": a.updateTag, "account": a.accountPublic(), "cf": cfKey != "", "os": runtime.GOOS,
-			"status": a.status(),
+			"status": a.status(), "rev": a.revNow(),
 		})
 	})
 	a.api(mux, "/api/settings", func(w http.ResponseWriter, r *http.Request) {
@@ -87,11 +96,9 @@ func (a *App) routes() http.Handler {
 			_ = json.Unmarshal(b, s)
 			s.Nick = cleanNick(s.Nick)
 		})
-		jw(w, map[string]any{"settings": a.settings()})
+		jw(w, map[string]any{"settings": a.settings(), "rev": a.revNow()})
 	})
 	a.api(mux, "/api/events", a.hEvents)
-	a.api(mux, "/api/window/fullscreen", func(w http.ResponseWriter, r *http.Request) { jw(w, map[string]any{"ok": toggleWinFullscreen()}) })
-	a.api(mux, "/api/modrinth/check", a.hMrCheck)
 	a.api(mux, "/api/status", func(w http.ResponseWriter, r *http.Request) {
 		st := a.status()
 		a.mu.Lock()

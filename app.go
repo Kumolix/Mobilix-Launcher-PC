@@ -13,7 +13,7 @@ import (
 //go:embed ui
 var uiFS embed.FS
 
-const appVersion = "1.2.1"
+const appVersion = "2.0.0"
 const fixedPort = 52871
 
 func itoa(n int) string { return strconv.Itoa(n) }
@@ -159,3 +159,5 @@ func (a *App) tr(ru, en string) string {
 func (a *App) path(parts ...string) string {
 	return filepath.Join(append([]string{a.dataDir}, parts...)...)
 }
+
+func (a *App) revNow() int { a.mu.Lock(); defer a.mu.Unlock(); return a.rev }

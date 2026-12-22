@@ -5,7 +5,8 @@
 <title>Mobilix</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/wrapped.css">
 </head>
 <body>
 <div id="aurora"><i></i><i></i><i></i></div>
@@ -14,9 +15,7 @@
 <div id="app">
   <header id="top">
     <div class="tl">
-      <button id="btnExit" class="sq" title="Выход">
-        <svg viewBox="0 0 24 24"><path d="M13 4h7v16h-7"/><path d="M17 12H3.5M8 7.5 3.5 12 8 16.5"/></svg>
-      </button>
+      <button id="btnExit" class="sq" title="Выход"><svg viewBox="0 0 24 24"><path d="M13 4h7v16h-7"/><path d="M17 12H3.5M8 7.5 3.5 12 8 16.5"/></svg></button>
       <button id="btnLog" class="sq">Лог</button>
     </div>
     <div id="title"><div class="logo">Mobilix</div><div id="verLabel"></div></div>
@@ -32,12 +31,8 @@
         <div id="nickLabel"></div>
         <div id="logWin" class="hidden">
           <div class="lhead">
-            <button class="ltab on" id="tabLatest"></button>
-            <button class="ltab" id="tabPrev"></button>
-            <button class="ltab" id="tabCopy"></button>
-            <button class="ltab hidden" id="tabStop"></button>
-            <span class="lsp"></span>
-            <button class="ltab" id="tabClose">✕</button>
+            <button class="ltab on" id="tabLatest"></button><button class="ltab" id="tabPrev"></button><button class="ltab" id="tabCopy"></button>
+            <button class="ltab hidden" id="tabStop"></button><span class="lsp"></span><button class="ltab" id="tabClose">✕</button>
           </div>
           <pre id="logText"></pre>
         </div>
@@ -45,22 +40,14 @@
     </div>
     <div id="right">
       <div id="statTop" class="hidden"></div>
-      <div id="ztPanel" class="hidden">
-        <div id="ztTitle">ZeroTier</div>
-        <button id="ztJoin"></button>
-        <button id="ztPower" aria-label="ZeroTier"></button>
-      </div>
+      <div id="ztPanel"><div id="ztTitle">ZeroTier</div><button id="ztJoin"></button><button id="ztPower" aria-label="ZeroTier"></button></div>
       <div id="events" class="hidden"></div>
-      <div id="disc" class="hidden"><div class="dtrack" id="discTrack"></div><div class="dtrack" id="discTrack2"></div></div>
+      <div id="disc" class="hidden"><div class="dtrack"></div><div class="dtrack"></div></div>
       <div id="playGroup">
-        <div id="statusRow"><span id="stText"></span><span id="stPct"></span><button id="stCancel" class="hidden" onclick="api('cancel',{}).then(pollSoon)">✕</button></div>
+        <div id="statusRow"><span id="stText"></span><span id="stPct"></span><button id="stCancel" class="hidden">✕</button></div>
         <div id="progress"><i></i></div>
         <div id="actRow">
-          <div class="vrow">
-            <button class="vbtn" id="verBtn"></button>
-            <button class="varrow" id="verArrow">▲</button>
-            <div class="popup hidden" id="verPopup"></div>
-          </div>
+          <div class="vrow"><button class="vbtn" id="verBtn"></button><button class="varrow" id="verArrow">▲</button><div class="popup hidden" id="verPopup"></div></div>
           <button id="playBtn"></button>
         </div>
       </div>
@@ -74,9 +61,10 @@
 <aside id="drawer"></aside>
 <div id="pageLayer" class="hidden"></div>
 <div id="modalLayer" class="hidden"></div>
+<div id="wrapLayer" class="hidden"></div>
 
-<script src="icons.js"></script>
-<script src="skin3d.js"></script>
-<script src="app.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/skin3d.js"></script>
+<script type="module" src="js/main.js"></script>
 </body>
 </html>

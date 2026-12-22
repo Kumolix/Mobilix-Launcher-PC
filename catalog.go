@@ -492,7 +492,7 @@ func (a *App) hCatSearchRun(w http.ResponseWriter, r *http.Request) {
 	idx := readIdx(a.gameDirE(e))
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	var hits []hit
+	hits := []hit{}
 	total := 0
 	if src == "curseforge" {
 		v := url.Values{}
@@ -1117,34 +1117,4 @@ func (a *App) catEff(s Settings, build string) Eff {
 		e.Loader = "fabric"
 	}
 	return e
-}
-
-// hMrCheck замеряет, какие адреса Modrinth сейчас отвечают, и сколько это занимает.
-func (a *App) hMrCheck(w http.ResponseWriter, r *http.Request) {
-	bases := modrinthBases(a.settings())
-	type res struct {
-		URL string `json:"url"`
-		OK  bool   `json:"ok"`
-		MS  int64  `json:"ms"`
-		Err string `json:"err,omitempty"`
-	}
-	out := make([]res, len(bases))
-	var wg sync.WaitGroup
-	for i, b := range bases {
-		wg.Add(1)
-		go func(i int, b string) {
-			defer wg.Done()
-			ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
-			defer cancel()
-			t0 := time.Now()
-			var v any
-			err := getJSONNoMirror(ctx, b+"/tag/game_version", &v)
-			out[i] = res{URL: b, OK: err == nil, MS: time.Since(t0).Milliseconds()}
-			if err != nil {
-				out[i].Err = shortErr(err)
-			}
-		}(i, b)
-	}
-	wg.Wait()
-	jw(w, out)
 }
