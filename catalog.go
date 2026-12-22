@@ -212,9 +212,7 @@ func (a *App) idxUpdate(gdir string, mut func(map[string]idxEntry)) {
 			delete(m, k)
 		}
 	}
-	b, _ := json.MarshalIndent(m, "", " ")
-	_ = os.MkdirAll(gdir, 0o755)
-	_ = os.WriteFile(idxFile(gdir), b, 0o644)
+	_ = writeJSON(idxFile(gdir), m, true, 0o644)
 }
 
 func idxKey(src, typ, id, world string) string {
@@ -1093,8 +1091,7 @@ func (a *App) packMark(key, buildID string) {
 	defer packsMu.Unlock()
 	m := a.packsMap()
 	m[key] = buildID
-	b, _ := json.Marshal(m)
-	_ = os.WriteFile(a.path("catalog-packs.json"), b, 0o644)
+	_ = writeJSON(a.path("catalog-packs.json"), m, false, 0o644)
 }
 
 func (a *App) packHave(key string) bool {
@@ -1120,4 +1117,34 @@ func (a *App) catEff(s Settings, build string) Eff {
 		e.Loader = "fabric"
 	}
 	return e
+}
+
+// hMrCheck замеряет, какие адреса Modrinth сейчас отвечают, и сколько это занимает.
+func (a *App) hMrCheck(w http.ResponseWriter, r *http.Request) {
+	bases := modrinthBases(a.settings())
+	type res struct {
+		URL string `json:"url"`
+		OK  bool   `json:"ok"`
+		MS  int64  `json:"ms"`
+		Err string `json:"err,omitempty"`
+	}
+	out := make([]res, len(bases))
+	var wg sync.WaitGroup
+	for i, b := range bases {
+		wg.Add(1)
+		go func(i int, b string) {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+			defer cancel()
+			t0 := time.Now()
+			var v any
+			err := getJSONNoMirror(ctx, b+"/tag/game_version", &v)
+			out[i] = res{URL: b, OK: err == nil, MS: time.Since(t0).Milliseconds()}
+			if err != nil {
+				out[i].Err = shortErr(err)
+			}
+		}(i, b)
+	}
+	wg.Wait()
+	jw(w, out)
 }

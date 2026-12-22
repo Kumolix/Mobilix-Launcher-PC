@@ -61,10 +61,15 @@ func (a *App) accountRaw() Account {
 func (a *App) saveAccount(ac Account) {
 	if ac.Type == "" {
 		_ = os.Remove(a.accountFile())
+		a.mu.Lock()
+		a.rev++
+		a.mu.Unlock()
 		return
 	}
-	b, _ := json.Marshal(ac)
-	_ = os.WriteFile(a.accountFile(), b, 0o600)
+	_ = writeJSON(a.accountFile(), ac, false, 0o600)
+	a.mu.Lock()
+	a.rev++
+	a.mu.Unlock()
 }
 
 func (ac Account) public() map[string]any {

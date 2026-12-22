@@ -1,8 +1,6 @@
 package main
 
 import (
-	"encoding/json"
-	"os"
 	"sort"
 	"sync"
 	"time"
@@ -36,9 +34,7 @@ func (a *App) statsLoad() *statsStore {
 		return a.stats
 	}
 	st := &statsStore{path: a.path("stats.json")}
-	if b, err := os.ReadFile(st.path); err == nil {
-		_ = json.Unmarshal(b, &st.d)
-	}
+	readJSON(st.path, &st.d)
 	if st.d.Since == 0 {
 		st.d.Since = time.Now().Unix()
 		st.saveLocked()
@@ -51,8 +47,7 @@ func (st *statsStore) saveLocked() {
 	if len(st.d.Sessions) > 5000 {
 		st.d.Sessions = st.d.Sessions[len(st.d.Sessions)-5000:]
 	}
-	b, _ := json.Marshal(st.d)
-	_ = os.WriteFile(st.path, b, 0o644)
+	_ = writeJSON(st.path, st.d, false, 0o644)
 }
 
 // statsBegin начинает сессию и возвращает функцию завершения; пока игра идёт, конец обновляется раз в минуту.
