@@ -304,7 +304,11 @@ func (a *App) routes() http.Handler {
 			defer c()
 			_, _, _ = a.corelixRelease(ctx)
 		}()
-		jw(w, map[string]any{"versions": append(a.corelixVersions(), corelixDefaultMC)})
+		vs := a.corelixVersions()
+		if len(vs) == 0 {
+			vs = []string{corelixDefaultMC}
+		}
+		jw(w, map[string]any{"versions": vs})
 	})
 	a.api(mux, "/api/img", a.hImg)
 	a.api(mux, "/api/save/png", a.hSavePNG)

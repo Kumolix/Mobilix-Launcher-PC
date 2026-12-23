@@ -1,43 +1,51 @@
 package main
 
 import (
-	"archive/zip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 )
 
 // Corelix — загрузчик с оптимизациями для клиента (Kumolix/OptiCore). Подключается к чистой ванильной версии из списка.
+// В релизе лежит один corelix-bundle.zip (+ .sha256) на все версии, список поддерживаемых версий — corelix-versions.txt.
 const (
-	corelixRepo   = "Kumolix/OptiCore"
-	corelixMain   = "dev.corelix.loader.CorelixMain"
-	corelixBundle = "corelix-bundle.zip"
+	corelixRepo          = "Kumolix/OptiCore"
+	corelixMain          = "dev.corelix.loader.CorelixMain"
+	corelixBundle        = "corelix-bundle.zip"
+	corelixVersionsAsset = "corelix-versions.txt"
+	corelixFabricoreJar  = "corelix-fabricore.jar"
 )
 
+// corelixDefaultMC — запасной вариант, пока список версий ни разу не удалось получить.
 const corelixDefaultMC = "1.21.3"
 
-// corelixBundleNames: имена архивов для версии. С v0.7.2 — по версии (corelix-bundle-<mc>.zip), для 1.21.3 ещё и прежнее имя.
-func corelixBundleNames(mc string) []string {
-	n := []string{"corelix-bundle-" + mc + ".zip"}
-	if mc == corelixDefaultMC {
-		n = append(n, corelixBundle)
+// parseCorelixVersions разбирает corelix-versions.txt: по версии в строке, пустые строки и # игнорируются.
+func parseCorelixVersions(txt string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, ln := range strings.Split(txt, "\n") {
+		ln = strings.TrimSpace(strings.TrimPrefix(ln, "\ufeff"))
+		if ln == "" || strings.HasPrefix(ln, "#") || seen[ln] {
+			continue
+		}
+		seen[ln] = true
+		out = append(out, ln)
 	}
-	return n
+	return out
 }
 
-// corelixSupported: версии, для которых в последнем релизе есть бандл (список обновляется при открытии «Версий» и при запуске).
+// corelixSupported: есть ли у Corelix поддержка этой версии игры (по списку из последнего релиза).
 func (a *App) corelixSupported(mc string) bool {
-	if mc == corelixDefaultMC {
-		return true
+	l := a.corelixVersions()
+	if len(l) == 0 {
+		return mc == corelixDefaultMC
 	}
-	for _, v := range a.corelixVersions() {
+	for _, v := range l {
 		if v == mc {
 			return true
 		}
@@ -46,30 +54,42 @@ func (a *App) corelixSupported(mc string) bool {
 }
 
 func (a *App) corelixVersions() []string {
-	var l []string
-	if b, err := os.ReadFile(filepath.Join(a.corelixDir(), "versions.json")); err == nil {
-		_ = json.Unmarshal(b, &l)
+	b, err := os.ReadFile(filepath.Join(a.corelixDir(), "versions.txt"))
+	if err != nil {
+		return nil
 	}
-	return l
+	return parseCorelixVersions(string(b))
 }
 
 type corelix struct {
-	dir, tag string
+	dir, tag  string
+	fabricore string // папка с corelix-fabricore.jar; пусто — FabriCore не подключён
 }
 
 func (c *corelix) loader() string { return filepath.Join(c.dir, "corelix-loader.jar") }
 func (c *corelix) libs() string   { return filepath.Join(c.dir, "libs") }
 func (c *corelix) mods() string   { return filepath.Join(c.dir, "mods") }
 
+// modsArg — значение -Dcorelix.mods: папка бандла, при включённом FabriCore ещё и его папка (разделитель — как у путей ОС: ; на Windows, : на Linux).
+func (c *corelix) modsArg() string {
+	if c.fabricore == "" {
+		return c.mods()
+	}
+	return c.mods() + string(os.PathListSeparator) + c.fabricore
+}
+
 func (a *App) corelixDir() string { return a.path("corelix") }
 
-func (a *App) corelixCached(mc string) *corelix {
-	b, err := os.ReadFile(filepath.Join(a.corelixDir(), "tag-"+mc+".txt"))
+func (a *App) corelixCached() *corelix {
+	b, err := os.ReadFile(filepath.Join(a.corelixDir(), "tag.txt"))
 	if err != nil {
 		return nil
 	}
 	tag := strings.TrimSpace(string(b))
-	c := &corelix{filepath.Join(a.corelixDir(), "bundle-"+tag+"-"+mc), tag}
+	if tag == "" {
+		return nil
+	}
+	c := &corelix{dir: filepath.Join(a.corelixDir(), "bundle-"+tag), tag: tag}
 	if _, err := os.Stat(filepath.Join(c.dir, "READY")); err != nil {
 		return nil
 	}
@@ -88,7 +108,7 @@ type corelixRel struct {
 	} `json:"assets"`
 }
 
-// corelixRelease читает последний релиз, обновляет список версий с бандлами и возвращает карту имя→адрес.
+// corelixRelease читает последний релиз, обновляет список поддерживаемых версий и возвращает тег и карту имя→адрес.
 func (a *App) corelixRelease(ctx context.Context) (string, map[string]string, error) {
 	var rel corelixRel
 	if err := getJSON(ctx, "https://api.github.com/repos/"+corelixRepo+"/releases/latest", &rel); err != nil || rel.Tag == "" || rel.Draft {
@@ -101,84 +121,125 @@ func (a *App) corelixRelease(ctx context.Context) (string, map[string]string, er
 	for _, x := range rel.Assets {
 		m[x.Name] = x.URL
 	}
-	var vs []string
-	for n := range m {
-		if strings.HasPrefix(n, "corelix-bundle-") && strings.HasSuffix(n, ".zip") && m[n+".sha256"] != "" {
-			vs = append(vs, strings.TrimSuffix(strings.TrimPrefix(n, "corelix-bundle-"), ".zip"))
+	if u := m[corelixVersionsAsset]; u != "" {
+		if txt, err := getText(ctx, u); err == nil && len(parseCorelixVersions(txt)) > 0 {
+			_ = os.MkdirAll(a.corelixDir(), 0o755)
+			_ = writeFileAtomic(filepath.Join(a.corelixDir(), "versions.txt"), []byte(txt), 0o644)
 		}
-	}
-	sort.Strings(vs)
-	if len(vs) > 0 {
-		b, _ := json.Marshal(vs)
-		_ = os.MkdirAll(a.corelixDir(), 0o755)
-		_ = os.WriteFile(filepath.Join(a.corelixDir(), "versions.json"), b, 0o644)
 	}
 	return rel.Tag, m, nil
 }
 
-// ensureCorelix берёт бандл под версию игры из последнего релиза; без сети или при сбое — ранее скачанный. nil: Corelix недоступен.
-func (a *App) ensureCorelix(ctx context.Context, mc string) *corelix {
-	cached := a.corelixCached(mc)
+// downloadVerified скачивает файл и сверяет его с .sha256 из релиза.
+func (a *App) downloadVerified(ctx context.Context, url, shaURL, dst string) error {
+	if err := a.fetchFile(ctx, url, dst, "", 0, nil); err != nil {
+		return err
+	}
+	want, err := getText(ctx, shaURL)
+	if err != nil || !strings.HasPrefix(strings.ToLower(strings.TrimSpace(want)), fileSHA256(dst)) {
+		_ = os.Remove(dst)
+		return errors.New(a.tr("контрольная сумма не совпала", "checksum mismatch"))
+	}
+	return nil
+}
+
+// ensureCorelix берёт бандл из последнего релиза (один на все версии; кэш — по тегу); без сети или при сбое — ранее скачанный.
+// nil: Corelix недоступен, игра запускается ванильной. fabricore: подключить FabriCore (Fabric-моды).
+func (a *App) ensureCorelix(ctx context.Context, mc string, fabricore bool) *corelix {
+	cached := a.corelixCached()
 	tag, assets, err := a.corelixRelease(ctx)
 	if err != nil {
 		if cached == nil {
 			a.lg.add("[Mobilix] " + a.tr("Corelix: не удалось получить релиз, запускаю ванильную игру.", "Corelix: could not get a release, launching vanilla."))
 		}
-		return cached
+		return a.withFabricore(ctx, cached, nil, "", fabricore)
 	}
-	if cached != nil && cached.tag == tag {
-		return cached
+	if !a.corelixSupported(mc) { // список версий только что обновился
+		a.lg.add("[Mobilix] " + a.tr("Corelix: Minecraft "+mc+" не поддерживается, запускаю ванильную игру.", "Corelix: Minecraft "+mc+" is not supported, launching vanilla."))
+		return nil
 	}
-	var zipURL, shaURL string
-	for _, n := range corelixBundleNames(mc) {
-		if assets[n] != "" && assets[n+".sha256"] != "" {
-			zipURL, shaURL = assets[n], assets[n+".sha256"]
-			break
+	if cached == nil || cached.tag != tag {
+		if assets[corelixBundle] == "" || assets[corelixBundle+".sha256"] == "" {
+			a.lg.add("[Mobilix] " + a.tr("Corelix: в релизе нет бандла, ", "Corelix: the release has no bundle, ") + a.tr("использую прежний.", "using the previous one."))
+		} else if c := a.installBundle(ctx, tag, assets); c != nil {
+			cached = c
 		}
 	}
-	if zipURL == "" {
-		if cached == nil {
-			a.lg.add("[Mobilix] " + a.tr("Corelix: для Minecraft "+mc+" бандла нет, запускаю ванильную игру.", "Corelix: no bundle for Minecraft "+mc+", launching vanilla."))
-		}
-		return cached
-	}
-	a.lg.add("[Mobilix] " + a.tr("Corelix: скачиваю релиз ", "Corelix: downloading release ") + tag + " (" + mc + ")")
-	tmpZip := filepath.Join(a.path("cache"), "corelix-bundle-"+mc+".zip")
-	if err := a.fetchFile(ctx, zipURL, tmpZip, "", 0, nil); err != nil {
+	return a.withFabricore(ctx, cached, assets, tag, fabricore)
+}
+
+func (a *App) installBundle(ctx context.Context, tag string, assets map[string]string) *corelix {
+	a.lg.add("[Mobilix] " + a.tr("Corelix: скачиваю релиз ", "Corelix: downloading release ") + tag)
+	tmpZip := filepath.Join(a.path("cache"), corelixBundle)
+	if err := a.downloadVerified(ctx, assets[corelixBundle], assets[corelixBundle+".sha256"], tmpZip); err != nil {
 		a.lg.add("[Mobilix] Corelix: " + err.Error())
-		return cached
+		return nil
 	}
-	want, err := getText(ctx, shaURL)
-	if err != nil || !strings.HasPrefix(strings.ToLower(strings.TrimSpace(want)), fileSHA256(tmpZip)) {
-		a.lg.add("[Mobilix] Corelix: " + a.tr("контрольная сумма не совпала, использую прежнюю версию", "checksum mismatch, keeping the previous version"))
-		_ = os.Remove(tmpZip)
-		return cached
-	}
-	dir := filepath.Join(a.corelixDir(), "bundle-"+tag+"-"+mc)
+	dir := filepath.Join(a.corelixDir(), "bundle-"+tag)
 	_ = os.RemoveAll(dir)
 	if err := unzip(tmpZip, dir, nil); err != nil {
 		_ = os.RemoveAll(dir)
 		a.lg.add("[Mobilix] Corelix: " + err.Error())
-		return cached
+		return nil
 	}
 	_ = os.Remove(tmpZip)
-	c := &corelix{dir, tag}
+	c := &corelix{dir: dir, tag: tag}
 	if _, err := os.Stat(c.loader()); err != nil {
 		_ = os.RemoveAll(dir)
-		return cached
+		return nil
 	}
 	_ = os.WriteFile(filepath.Join(dir, "READY"), []byte("ok"), 0o644)
-	_ = os.WriteFile(filepath.Join(a.corelixDir(), "tag-"+mc+".txt"), []byte(tag), 0o644)
-	// старые бандлы этой же версии игры больше не нужны
-	if ents, err := os.ReadDir(a.corelixDir()); err == nil {
-		for _, e := range ents {
-			if e.IsDir() && strings.HasSuffix(e.Name(), "-"+mc) && filepath.Join(a.corelixDir(), e.Name()) != dir {
-				_ = os.RemoveAll(filepath.Join(a.corelixDir(), e.Name()))
-			}
+	_ = writeFileAtomic(filepath.Join(a.corelixDir(), "tag.txt"), []byte(tag), 0o644)
+	a.cleanCorelix("bundle-", "bundle-"+tag)
+	// остатки прежней схемы (бандл на каждую версию)
+	if m, _ := filepath.Glob(filepath.Join(a.corelixDir(), "tag-*.txt")); len(m) > 0 {
+		for _, f := range m {
+			_ = os.Remove(f)
 		}
 	}
 	a.lg.add("[Mobilix] Corelix " + tag + " " + a.tr("установлен", "installed"))
 	return c
+}
+
+// cleanCorelix удаляет папки с префиксом, кроме keep.
+func (a *App) cleanCorelix(prefix, keep string) {
+	ents, err := os.ReadDir(a.corelixDir())
+	if err != nil {
+		return
+	}
+	for _, e := range ents {
+		if e.IsDir() && strings.HasPrefix(e.Name(), prefix) && e.Name() != keep {
+			_ = os.RemoveAll(filepath.Join(a.corelixDir(), e.Name()))
+		}
+	}
+}
+
+// withFabricore при включённой настройке докачивает corelix-fabricore.jar в отдельную папку fabricore-<tag>.
+func (a *App) withFabricore(ctx context.Context, c *corelix, assets map[string]string, tag string, want bool) *corelix {
+	if c == nil || !want {
+		return c
+	}
+	cp := *c
+	dir := filepath.Join(a.corelixDir(), "fabricore-"+c.tag)
+	jar := filepath.Join(dir, corelixFabricoreJar)
+	if _, err := os.Stat(jar); err == nil {
+		cp.fabricore = dir
+		return &cp
+	}
+	if assets == nil || assets[corelixFabricoreJar] == "" || assets[corelixFabricoreJar+".sha256"] == "" {
+		a.lg.add("[Mobilix] " + a.tr("FabriCore: файла нет в релизе, запускаю без него.", "FabriCore: not in the release, launching without it."))
+		return c
+	}
+	_ = os.MkdirAll(dir, 0o755)
+	if err := a.downloadVerified(ctx, assets[corelixFabricoreJar], assets[corelixFabricoreJar+".sha256"], jar); err != nil {
+		_ = os.RemoveAll(dir)
+		a.lg.add("[Mobilix] FabriCore: " + err.Error())
+		return c
+	}
+	a.cleanCorelix("fabricore-", "fabricore-"+c.tag)
+	a.lg.add("[Mobilix] FabriCore " + a.tr("установлен", "installed"))
+	cp.fabricore = dir
+	return &cp
 }
 
 func fileSHA256(p string) string {
@@ -207,13 +268,9 @@ func (a *App) corelixPlan(ctx context.Context, v *Version, s Settings, e Eff) (*
 		a.lg.add("[Mobilix] " + a.tr("Corelix: не скачались маппинги, запускаю ванильную игру.", "Corelix: mappings failed, launching vanilla."))
 		return nil, ""
 	}
-	c := a.ensureCorelix(ctx, e.MC)
+	c := a.ensureCorelix(ctx, e.MC, s.Fabricore)
 	if c == nil {
 		return nil, ""
 	}
 	return c, mp
 }
-
-var _ = zip.ErrFormat
-var _ = json.Marshal
-var _ = errors.New

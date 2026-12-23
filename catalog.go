@@ -588,6 +588,9 @@ func (a *App) hCatSearchRun(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, d := range res.Hits {
+			if d.Downloads <= 0 && q.Get("q") == "" { // в топе по скачиваниям нулей быть не должно — это сбой зеркала
+				continue
+			}
 			hits = append(hits, hit{d.ProjectID, d.Title, d.Description, d.IconURL, d.Author, d.Downloads, false, false})
 		}
 		total = res.Total

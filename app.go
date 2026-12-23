@@ -13,7 +13,7 @@ import (
 //go:embed ui
 var uiFS embed.FS
 
-const appVersion = "2.0.0"
+const appVersion = "1.2.1"
 const fixedPort = 52871
 
 func itoa(n int) string { return strconv.Itoa(n) }
@@ -67,7 +67,8 @@ type Settings struct {
 	MirrorAPI   string   `json:"mirrorApi"`
 	ModSource   string   `json:"modSource"` // modrinth | curseforge
 	Corelix     bool     `json:"corelix"`
-	Preset      int      `json:"preset"` // 0 не менять, 1..4 быстрые настройки графики
+	Fabricore   bool     `json:"fabricore"` // подключать FabriCore: Fabric-моды поверх Corelix
+	Preset      int      `json:"preset"`    // 0 не менять, 1..4 быстрые настройки графики
 	PresetStamp int      `json:"presetStamp"`
 	MaxFps      int      `json:"maxFps"` // 0 не менять
 	Mip         int      `json:"mip"`    // -1 не менять

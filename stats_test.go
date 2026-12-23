@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"testing"
 	"time"
 )
@@ -33,11 +34,20 @@ func TestStatsAggregate(t *testing.T) {
 	}
 }
 
-func TestCorelixBundleNames(t *testing.T) {
-	if n := corelixBundleNames("1.21.3"); len(n) != 2 || n[0] != "corelix-bundle-1.21.3.zip" || n[1] != "corelix-bundle.zip" {
-		t.Fatalf("%v", n)
+func TestParseCorelixVersions(t *testing.T) {
+	got := parseCorelixVersions("\ufeff# версии\n1.21.3\r\n\n1.20.1 \n1.21.3\n")
+	if len(got) != 2 || got[0] != "1.21.3" || got[1] != "1.20.1" {
+		t.Fatalf("%q", got)
 	}
-	if n := corelixBundleNames("1.20.1"); len(n) != 1 || n[0] != "corelix-bundle-1.20.1.zip" {
-		t.Fatalf("%v", n)
+}
+
+func TestCorelixModsArgSeparator(t *testing.T) {
+	c := &corelix{dir: "/b", tag: "v1"}
+	if c.modsArg() != c.mods() {
+		t.Fatal(c.modsArg())
+	}
+	c.fabricore = "/f"
+	if want := c.mods() + string(os.PathListSeparator) + "/f"; c.modsArg() != want {
+		t.Fatalf("%q != %q", c.modsArg(), want)
 	}
 }

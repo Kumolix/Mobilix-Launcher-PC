@@ -118,7 +118,7 @@ func (a *App) launch(ctx context.Context, v *Version, s Settings, e Eff, java st
 	}
 	if cl != nil {
 		args = append(args,
-			"-Dcorelix.platform=desktop", "-Dcorelix.libs="+cl.libs(), "-Dcorelix.mods="+cl.mods(),
+			"-Dcorelix.platform=desktop", "-Dcorelix.libs="+cl.libs(), "-Dcorelix.mods="+cl.modsArg(), "-Dcorelix.mc="+e.MC,
 			"-Dcorelix.mappings="+mappings, "-Dcorelix.cache="+a.path("cache", "corelix"),
 			"-Dcorelix.mainClass="+v.MainClass)
 		_ = os.MkdirAll(a.path("cache", "corelix"), 0o755)

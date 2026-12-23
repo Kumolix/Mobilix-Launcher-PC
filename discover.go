@@ -83,7 +83,7 @@ func (a *App) discoverFetch(ctx context.Context, s Settings, loader string) ([]d
 			var list []discItem
 		hits:
 			for _, d := range res.Hits {
-				if d.IconURL == "" {
+				if d.IconURL == "" || d.Downloads <= 0 { // зеркала иногда отдают проекты без счётчика
 					continue
 				}
 				for _, c := range d.Categories {

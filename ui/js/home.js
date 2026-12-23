@@ -1,6 +1,7 @@
 // Главный экран: скин, статистика, ZeroTier, события, подборка Modrinth, версия и «Играть», журнал.
 import { app, $, h, t, api, apiUrl, imgUrl, save, refresh, toast, modal, on, emit, fmtN, fmtDur, debounce, openUrl } from "./lib.js";
 import { openPage, buildMenus } from "./shell.js";
+import { chooseFile } from "./pages/catalog.js";
 import { instTitle, cxOn, hasSel, verTitle, CX } from "./installs.js";
 import { season, fxStart } from "./fx.js";
 import { wrapSeason, wrapAvail, wrapSeen, wrapYear, openWrap } from "./wrapped.js";
@@ -208,7 +209,7 @@ export function renderEvents() {
 
 // ---------- подборка Modrinth: непрерывная лента ----------
 const TYPE_RU = { mod: ["Мод", "Mod"], resourcepack: ["Ресурспак", "Resource pack"], shader: ["Шейдер", "Shader"] };
-let DISC = [], discSig = "", discTries = 0, discW = 0;
+let DISC = [], discSig = "", discTries = 0, discW = 0, pendingBuild = false;
 function discOpen(x) {
   modal(x.title, h("div", null,
     h("div", { style: "display:flex;gap:.75rem;align-items:center;margin-bottom:.5rem" }, h("img", { src: imgUrl(x.icon), style: "width:3.5rem;height:3.5rem;border-radius:.75rem" }),
@@ -218,7 +219,9 @@ function discOpen(x) {
      { text: t("На сайте", "On the site"), fn: () => openUrl("https://modrinth.com/" + x.type + "/" + x.id) },
      { text: t("Установить", "Install"), cls: "pri", fn: async () => {
        if (!hasSel()) { toast(t("Сначала выберите версию игры", "Pick a game version first")); return; }
-       try { await api("catalog/install", { id: x.id, type: x.type, src: "modrinth", world: "", name: x.title, icon: x.icon, build: "", fileId: "" }); toast(t("Установка началась — прогресс внизу", "Installing — progress is at the bottom")); }
+       let fileId = "";
+       if (x.type !== "modpack") { fileId = await chooseFile(x, "", { src: "modrinth", type: x.type, strict: true }); if (!fileId) return; }
+       try { await api("catalog/install", { id: x.id, type: x.type, src: "modrinth", world: "", name: x.title, icon: x.icon, build: "", fileId }); toast(t("Установка началась — прогресс внизу", "Installing — progress is at the bottom")); }
        catch (e) { toast(e.message); }
      } }]);
 }
@@ -228,6 +231,7 @@ const discCard = x => h("button", { class: "dcard", onclick: () => discOpen(x) }
 
 function buildDisc(fade) {
   const box = $("#disc"), rows = [...box.querySelectorAll(".dtrack")];
+  if (box.classList.contains("held")) { pendingBuild = true; return; }
   if (!DISC.length) { box.classList.add("hidden"); return; }
   box.classList.remove("hidden");
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize), gap = .65 * rem;
@@ -262,6 +266,9 @@ function startDisc() {
   const box = $("#disc");
   new ResizeObserver(debounce(() => { const w = box.clientWidth; if (DISC.length && w && Math.abs(w - discW) >= 24) buildDisc(false); }, 200)).observe(box);
   document.addEventListener("visibilitychange", () => box.classList.toggle("paused", document.hidden));
+  // открыто окно мода — лента стоит, пока его не закроют
+  const ml = $("#modalLayer");
+  new MutationObserver(() => { const open = !ml.classList.contains("hidden"); box.classList.toggle("held", open); if (!open && pendingBuild) { pendingBuild = false; buildDisc(false); } }).observe(ml, { attributes: true, attributeFilter: ["class"] });
 }
 
 // ---------- запуск главного экрана ----------

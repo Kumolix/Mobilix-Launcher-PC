@@ -101,7 +101,7 @@ body.no-aurora #aurora { display:none; }
 .dtrack { display:flex; gap:.65rem; width:max-content; will-change:transform; }
 .dtrack.run { animation:conv var(--dur,60s) linear infinite; }
 .dtrack.rev { animation-direction:reverse; }
-#disc:hover .dtrack.run, #disc.paused .dtrack.run { animation-play-state:paused; }
+#disc:hover .dtrack.run, #disc.paused .dtrack.run, #disc.held .dtrack.run { animation-play-state:paused; }
 @keyframes conv { to { transform:translate3d(var(--shift,0px),0,0); } }
 .dcard { flex:none; display:flex; gap:.65rem; align-items:center; padding:.55rem .65rem; border-radius:1rem; text-align:left; overflow:hidden;
   background:color-mix(in srgb,var(--skinBg) 80%,transparent); border:1px solid color-mix(in srgb,var(--accent) 24%,transparent);

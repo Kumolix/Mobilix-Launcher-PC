@@ -16,6 +16,7 @@ registerPage("settings", ["Настройки", "Settings"], () => {
     row(t("Полный экран", "Fullscreen"), null, sw(s.fullscreen, v => save({ fullscreen: v }))),
     row(t("Отдельная папка для каждой установки", "Separate folder per installation"), t("Моды и миры не смешиваются между версиями и загрузчиками.", "Mods and worlds stay separate between versions and loaders."), sw(s.isolate, v => save({ isolate: v }))),
     row("Corelix", t("Оптимизирующее ядро. Работает на чистой Vanilla для версий, у которых есть бандл (без загрузчика).", "Optimising core. Works on plain Vanilla for versions that have a bundle (no loader)."), sw(s.corelix, async v => { await save({ corelix: v }); emit("state"); })),
+    row(t("Fabric-моды (FabriCore)", "Fabric mods (FabriCore)"), t("Позволяет Corelix загружать Fabric-моды из папки mods. Скачивается отдельно, только если включено.", "Lets Corelix load Fabric mods from the mods folder. Downloaded separately, only when enabled."), sw(s.fabricore, v => save({ fabricore: v }))),
     row(t("Резервные копии миров", "World backups"), t("После закрытия игры сохраняются изменённые миры (последние 3).", "Changed worlds are saved after the game closes (last 3)."), sw(s.worldBackup, v => save({ worldBackup: v })), h("button", { class: "btn", onclick: backupsModal }, t("Копии…", "Backups…"))),
     row(t("Закрывать лаунчер после запуска", "Close launcher after start"), null, sw(s.closeOnPlay, v => save({ closeOnPlay: v })))));
   if (setTab === "memory") out.push(memoryTab(s));

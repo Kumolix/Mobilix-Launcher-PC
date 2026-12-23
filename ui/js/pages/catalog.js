@@ -42,12 +42,13 @@ function watchInstall(key, btn, lbl) {
 
 const skeletons = n => Array.from({ length: n }, () => h("div", { class: "skel" }));
 
-function chooseFile(x, build) {
+export function chooseFile(x, build, o) {
+  o = o || cs;
   return new Promise(async ok => {
     const list = h("div", { class: "list", style: "max-height:46vh;overflow:auto" }, h("div", { class: "empty" }, "…"));
     modal(x.title, h("div", null, h("p", { class: "note" }, t("Выберите файл для установки.", "Pick the file to install.")), list), [{ text: t("Отмена", "Cancel"), fn: () => ok("") }]);
     try {
-      const r = await api("catalog/files?src=" + cs.src + "&type=" + cs.type + "&id=" + encodeURIComponent(x.id) + "&strict=" + (cs.strict ? 1 : 0) + (build ? "&build=" + encodeURIComponent(build) : ""));
+      const r = await api("catalog/files?src=" + o.src + "&type=" + o.type + "&id=" + encodeURIComponent(x.id) + "&strict=" + (o.strict ? 1 : 0) + (build ? "&build=" + encodeURIComponent(build) : ""));
       list.replaceChildren();
       if (!r.files.length) list.append(h("div", { class: "empty" }, t("Нет подходящих файлов", "No matching files")));
       for (const f of r.files) list.append(h("div", { class: "item", style: "cursor:pointer", onclick: () => { const L = $("#modalLayer"); L.classList.add("hidden"); L.innerHTML = ""; ok(f.id); } },
