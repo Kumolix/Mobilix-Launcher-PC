@@ -67,8 +67,7 @@ type Settings struct {
 	MirrorAPI   string   `json:"mirrorApi"`
 	ModSource   string   `json:"modSource"` // modrinth | curseforge
 	Corelix     bool     `json:"corelix"`
-	Fabricore   bool     `json:"fabricore"` // подключать FabriCore: Fabric-моды поверх Corelix
-	Preset      int      `json:"preset"`    // 0 не менять, 1..4 быстрые настройки графики
+	Preset      int      `json:"preset"` // 0 не менять, 1..4 быстрые настройки графики
 	PresetStamp int      `json:"presetStamp"`
 	MaxFps      int      `json:"maxFps"` // 0 не менять
 	Mip         int      `json:"mip"`    // -1 не менять

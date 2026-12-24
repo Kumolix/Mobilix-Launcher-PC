@@ -18,7 +18,6 @@ const (
 	corelixMain          = "dev.corelix.loader.CorelixMain"
 	corelixBundle        = "corelix-bundle.zip"
 	corelixVersionsAsset = "corelix-versions.txt"
-	corelixFabricoreJar  = "corelix-fabricore.jar"
 )
 
 // corelixDefaultMC — запасной вариант, пока список версий ни разу не удалось получить.
@@ -62,21 +61,12 @@ func (a *App) corelixVersions() []string {
 }
 
 type corelix struct {
-	dir, tag  string
-	fabricore string // папка с corelix-fabricore.jar; пусто — FabriCore не подключён
+	dir, tag string
 }
 
 func (c *corelix) loader() string { return filepath.Join(c.dir, "corelix-loader.jar") }
 func (c *corelix) libs() string   { return filepath.Join(c.dir, "libs") }
 func (c *corelix) mods() string   { return filepath.Join(c.dir, "mods") }
-
-// modsArg — значение -Dcorelix.mods: папка бандла, при включённом FabriCore ещё и его папка (разделитель — как у путей ОС: ; на Windows, : на Linux).
-func (c *corelix) modsArg() string {
-	if c.fabricore == "" {
-		return c.mods()
-	}
-	return c.mods() + string(os.PathListSeparator) + c.fabricore
-}
 
 func (a *App) corelixDir() string { return a.path("corelix") }
 
@@ -144,15 +134,15 @@ func (a *App) downloadVerified(ctx context.Context, url, shaURL, dst string) err
 }
 
 // ensureCorelix берёт бандл из последнего релиза (один на все версии; кэш — по тегу); без сети или при сбое — ранее скачанный.
-// nil: Corelix недоступен, игра запускается ванильной. fabricore: подключить FabriCore (Fabric-моды).
-func (a *App) ensureCorelix(ctx context.Context, mc string, fabricore bool) *corelix {
+// nil: Corelix недоступен, игра запускается ванильной.
+func (a *App) ensureCorelix(ctx context.Context, mc string) *corelix {
 	cached := a.corelixCached()
 	tag, assets, err := a.corelixRelease(ctx)
 	if err != nil {
 		if cached == nil {
 			a.lg.add("[Mobilix] " + a.tr("Corelix: не удалось получить релиз, запускаю ванильную игру.", "Corelix: could not get a release, launching vanilla."))
 		}
-		return a.withFabricore(ctx, cached, nil, "", fabricore)
+		return cached
 	}
 	if !a.corelixSupported(mc) { // список версий только что обновился
 		a.lg.add("[Mobilix] " + a.tr("Corelix: Minecraft "+mc+" не поддерживается, запускаю ванильную игру.", "Corelix: Minecraft "+mc+" is not supported, launching vanilla."))
@@ -165,7 +155,7 @@ func (a *App) ensureCorelix(ctx context.Context, mc string, fabricore bool) *cor
 			cached = c
 		}
 	}
-	return a.withFabricore(ctx, cached, assets, tag, fabricore)
+	return cached
 }
 
 func (a *App) installBundle(ctx context.Context, tag string, assets map[string]string) *corelix {
@@ -214,34 +204,6 @@ func (a *App) cleanCorelix(prefix, keep string) {
 	}
 }
 
-// withFabricore при включённой настройке докачивает corelix-fabricore.jar в отдельную папку fabricore-<tag>.
-func (a *App) withFabricore(ctx context.Context, c *corelix, assets map[string]string, tag string, want bool) *corelix {
-	if c == nil || !want {
-		return c
-	}
-	cp := *c
-	dir := filepath.Join(a.corelixDir(), "fabricore-"+c.tag)
-	jar := filepath.Join(dir, corelixFabricoreJar)
-	if _, err := os.Stat(jar); err == nil {
-		cp.fabricore = dir
-		return &cp
-	}
-	if assets == nil || assets[corelixFabricoreJar] == "" || assets[corelixFabricoreJar+".sha256"] == "" {
-		a.lg.add("[Mobilix] " + a.tr("FabriCore: файла нет в релизе, запускаю без него.", "FabriCore: not in the release, launching without it."))
-		return c
-	}
-	_ = os.MkdirAll(dir, 0o755)
-	if err := a.downloadVerified(ctx, assets[corelixFabricoreJar], assets[corelixFabricoreJar+".sha256"], jar); err != nil {
-		_ = os.RemoveAll(dir)
-		a.lg.add("[Mobilix] FabriCore: " + err.Error())
-		return c
-	}
-	a.cleanCorelix("fabricore-", "fabricore-"+c.tag)
-	a.lg.add("[Mobilix] FabriCore " + a.tr("установлен", "installed"))
-	cp.fabricore = dir
-	return &cp
-}
-
 func fileSHA256(p string) string {
 	f, err := os.Open(p)
 	if err != nil {
@@ -268,7 +230,7 @@ func (a *App) corelixPlan(ctx context.Context, v *Version, s Settings, e Eff) (*
 		a.lg.add("[Mobilix] " + a.tr("Corelix: не скачались маппинги, запускаю ванильную игру.", "Corelix: mappings failed, launching vanilla."))
 		return nil, ""
 	}
-	c := a.ensureCorelix(ctx, e.MC, s.Fabricore)
+	c := a.ensureCorelix(ctx, e.MC)
 	if c == nil {
 		return nil, ""
 	}

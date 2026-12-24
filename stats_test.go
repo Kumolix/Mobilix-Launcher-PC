@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"testing"
 	"time"
 )
@@ -38,16 +37,5 @@ func TestParseCorelixVersions(t *testing.T) {
 	got := parseCorelixVersions("\ufeff# версии\n1.21.3\r\n\n1.20.1 \n1.21.3\n")
 	if len(got) != 2 || got[0] != "1.21.3" || got[1] != "1.20.1" {
 		t.Fatalf("%q", got)
-	}
-}
-
-func TestCorelixModsArgSeparator(t *testing.T) {
-	c := &corelix{dir: "/b", tag: "v1"}
-	if c.modsArg() != c.mods() {
-		t.Fatal(c.modsArg())
-	}
-	c.fabricore = "/f"
-	if want := c.mods() + string(os.PathListSeparator) + "/f"; c.modsArg() != want {
-		t.Fatalf("%q != %q", c.modsArg(), want)
 	}
 }
