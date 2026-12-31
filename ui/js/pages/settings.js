@@ -10,6 +10,7 @@ registerPage("settings", ["Настройки", "Settings"], () => {
   const s = app.S.settings;
   const T = [["launcher", t("Лаунчер", "Launcher")], ["game", t("Игра", "Game")], ["memory", t("Память и Java", "Memory & Java")], ["gfx", t("Графика", "Graphics")], ["net", t("Загрузка", "Network")], ["upd", t("Обновления", "Updates")], ["special", t("Специальное", "Special")]];
   const out = [tabs(T, setTab, v => { setTab = v; app.renderPage(true); })];
+  out[0].classList.add("center");
   const apply = async patch => { await save(patch); applyTheme(); };
   if (setTab === "launcher") out.push(launcherTab(s, apply));
   if (setTab === "game") out.push(plain(
@@ -60,7 +61,8 @@ function launcherTab(s, apply) {
     row(t("Размер интерфейса", "Interface size"), t("Крупнее — удобнее читать, мельче — больше помещается (например, модов в каталоге).", "Larger is easier to read, smaller fits more (e.g. mods in the catalog)."),
       seg([[80, "80%"], [90, "90%"], [100, "100%"], [115, "115%"], [130, "130%"], [150, "150%"]], s.uiScale || 100, async v => { await apply({ uiScale: +v }); Skin3D.fit(); })),
     row(t("Стиль интерфейса", "Interface style"), t("Минимал — плоский, без эффектов. Стекло — матовые полупрозрачные панели с размытием.", "Minimal — flat, no effects. Glass — frosted translucent panels with blur."),
-      seg([["", t("Классика", "Classic")], ["min", t("Минимал", "Minimal")], ["glass", t("Стекло", "Glass")]], s.look || "", v => apply({ look: v }))),
+      seg([["", t("Классика", "Classic")], ["min", t("Минимал", "Minimal")], ["glass", t("Стекло", "Glass")]], s.look || "", async v => { await apply({ look: v }); app.renderPage(); })),
+    s.look === "glass" ? row(t("Задний фон текста", "Text backdrop"), t("Подложка под надписями вкладок (Версии, Каталог, Сборки), чтобы они читались на стекле.", "A backing behind the tab labels so they stay readable on glass."), sw(s.textBg !== false, v => apply({ textBg: v }))) : null,
     row(t("Анимированный фон", "Animated background"), null, sw(s.aurora, v => apply({ aurora: v }))),
     row(t("Язык", "Language"), null, seg([["ru", "Русский"], ["en", "English"]], s.lang, async v => { await save({ lang: v }); emit("lang"); emit("state"); })));
 }
@@ -85,7 +87,7 @@ function netTab(s) {
   const thr = h("input", { type: "range", min: 1, max: 16, step: 1, value: s.threads, onchange: () => save({ threads: +thr.value }) });
   return plain(
     row(t("Зеркала загрузки", "Download mirrors"), t("Если основной сервер недоступен, файлы качаются через зеркала (BMCLAPI).", "If the main server is unreachable, files are fetched through mirrors (BMCLAPI)."), sw(s.mirrors, v => save({ mirrors: v }))),
-    row(t("Зеркало API Modrinth", "Modrinth API mirror"), t("Опрашивается вместе с официальным API; при сбое — повтор.", "Queried together with the official API; retried on failure."),
+    row(t("Зеркало API Modrinth", "Modrinth API mirror"), t("Запасной адрес: используется, когда официальный Modrinth отвечает медленно или недоступен.", "Fallback address, used when official Modrinth is slow or unreachable."),
       mirror, h("button", { class: "btn", onclick: async e => {
         const b = e.target; b.disabled = true; b.textContent = "…";
         try { const r = await api("modrinth/check", {}); toast(r.map(x => (x.ok ? "✓ " : "✗ ") + x.url.replace("https://", "") + (x.ok ? " " + x.ms + " " + t("мс", "ms") : " — " + x.err)).join("\n")); } catch (er) { toast(er.message); }

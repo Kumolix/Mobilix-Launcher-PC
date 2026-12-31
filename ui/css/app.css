@@ -213,10 +213,10 @@ input[type=range] { accent-color:var(--act); width:13.75rem; }
 h3.sec { margin:1.1rem 0 .4rem; font-size:.85rem; color:var(--dim); font-weight:600; text-transform:uppercase; letter-spacing:.06em; }
 .tabs { display:flex; gap:.4rem; flex-wrap:wrap; margin:.25rem 0 .75rem; }
 .tabs button { background:var(--chip2); color:var(--text2); padding:.55rem 1.1rem; border-radius:.85rem; font-size:.95rem; }
-.tabs button.on { background:var(--act); color:#fff; }
+.tabs button.on { color:#fff; }
 .tabs.top { gap:0; margin:-.125rem -1.4rem .9rem; border-bottom:1px solid var(--line); background:var(--bar); }
 .tabs.top button { flex:1; background:none; border-radius:0; padding:.85rem .25rem .7rem; font-size:1rem; color:var(--dim); border-bottom:3px solid transparent; }
-.tabs.top button.on { color:var(--accent); font-weight:700; border-bottom-color:var(--act); }
+.tabs.top button.on { color:var(--accent); font-weight:700; }
 .tabs > .btn { margin-left:auto; align-self:center; }
 
 /* списки: content-visibility пропускает отрисовку невидимых строк */
@@ -237,7 +237,7 @@ h3.sec { margin:1.1rem 0 .4rem; font-size:.85rem; color:var(--dim); font-weight:
 .chip { padding:.3rem .75rem; border-radius:999px; border:1px solid var(--line); background:var(--chip2); font-size:.75rem; cursor:pointer; }
 .catbody .chip { text-align:left; border-radius:.75rem; padding:.5rem .75rem; }
 .chip:hover { background:var(--chip); } .chip.on { background:var(--accent); color:#06140c; border-color:var(--accent); font-weight:600; }
-.cat { display:flex; gap:.9rem; padding:.75rem .4rem; border-top:1px solid var(--line2); align-items:center; content-visibility:auto; contain-intrinsic-size:auto 4.6rem; }
+.cat { display:flex; gap:.9rem; padding:.75rem .4rem; border-top:1px solid var(--line2); align-items:center; }
 .cat img, .cat .noimg { width:3.25rem; height:3.25rem; border-radius:.75rem; background:var(--chip); flex:none; object-fit:cover; }
 .cat .ti { flex:1; min-width:0; } .cat .ti b { font-size:.95rem; }
 .cat .ti span { display:block; color:var(--dim); font-size:.8rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -264,11 +264,12 @@ h3.sec { margin:1.1rem 0 .4rem; font-size:.85rem; color:var(--dim); font-weight:
 .wheelbox { display:flex; justify-content:center; } .wheelbox canvas { cursor:crosshair; border-radius:50%; }
 
 /* окна */
-#modalLayer { position:fixed; inset:0; z-index:100; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; animation:fadein .12s; }
+#modalLayer { position:fixed; inset:0; z-index:100; background:rgba(0,0,0,.08); -webkit-backdrop-filter:blur(4px); backdrop-filter:blur(4px); display:flex; align-items:center; justify-content:center; animation:fadein .12s; }
 .modal { width:min(27.5rem,92vw); max-height:90vh; overflow:auto; background:var(--drawer); border:1px solid color-mix(in srgb,var(--accent) 50%,transparent); border-radius:1.6rem; padding:1.4rem 1.5rem 1.1rem; animation:rise .2s var(--ease); box-shadow:0 1.25rem 3.1rem var(--shadow); }
 .modal h3 { margin:0 0 .6rem; font-size:1.2rem; color:var(--accent); }
 .modal p { margin:0 0 .4rem; color:var(--text2); font-size:.9rem; line-height:1.45; }
 .mbtns { display:flex; justify-content:flex-end; gap:.5rem; margin-top:1rem; }
+.mbtns .btn { white-space:nowrap; }
 #toast { position:fixed; left:50%; bottom:6.5rem; transform:translateX(-50%); z-index:120; background:var(--drawer); border:1px solid color-mix(in srgb,var(--accent) 50%,transparent); padding:.6rem 1.1rem; border-radius:.9rem; font-size:.88rem; box-shadow:0 .5rem 1.5rem var(--shadow); animation:fadein .15s; max-width:80vw; white-space:pre-line; }
 ::-webkit-scrollbar { width:.65rem; height:.65rem; }
 ::-webkit-scrollbar-thumb { background:var(--chip); border-radius:6px; border:2px solid transparent; background-clip:content-box; }
@@ -297,3 +298,32 @@ body.look-glass .grp, body.look-glass .card, body.look-glass .modal, body.look-g
   border:1px solid rgba(255,255,255,.16) !important; box-shadow:0 .5rem 2rem rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.22) !important; }
 body.look-glass .btn:not(.pri):not(.dng), body.look-glass .seg { background:rgba(255,255,255,.10); border:1px solid rgba(255,255,255,.12); }
 body.look-glass .btn.pri, body.look-glass .seg button.on { background:linear-gradient(135deg, color-mix(in srgb,var(--act) 85%,#fff), var(--act)); box-shadow:inset 0 1px 0 rgba(255,255,255,.35); }
+
+.depbtn { min-width:2.6rem; padding-left:.6rem; padding-right:.6rem; font-size:1.05rem; }
+.modal:has(.deptree) { width:min(40rem,92vw); }
+.deptree { max-height:52vh; overflow:auto; }
+.deprow { display:flex; align-items:center; gap:.6rem; padding:.4rem 0; border-top:1px solid var(--line2); }
+.deprow img, .deprow .noimg { width:2.2rem; height:2.2rem; border-radius:.5rem; background:var(--chip); flex:none; object-fit:cover; }
+.deprow .ti { flex:1; min-width:0; text-align:left; } .deprow .ti span { display:block; color:var(--dim); font-size:.75rem; }
+.deprow.incompatible .ti b, .depbad { color:#ff7b72; font-size:.85rem; }
+.depcaret { width:1.5rem; flex:none; background:none; border:0; color:inherit; cursor:pointer; font-size:1rem; }
+.depkids { margin-left:1.1rem; padding-left:.6rem; border-left:2px solid var(--line2); }
+
+/* Полоса вкладок в стилях «Минимал» и «Стекло» (цвета — из темы) */
+.tabs.center { justify-content:center; }
+body.look-min .tabs.top { background:none; border-bottom:0; }
+body.look-min .tabs.top button { border:0; }
+body.look-glass .tabs.top { gap:.25rem; margin:.1rem 0 .9rem; padding:.3rem; border:1px solid rgba(255,255,255,.12); border-radius:1.3rem; background:rgba(255,255,255,.08); backdrop-filter:blur(14px); box-shadow:inset 0 1px 0 rgba(255,255,255,.12); }
+body.look-glass .tabs.top button { border:0; border-radius:1rem; padding:.7rem .25rem; }
+
+/* подсветка активной вкладки — отдельный слой, который переезжает: над фоном кнопок, но под подписью */
+.tabs { position:relative; }
+.tabs x-tx { position:relative; z-index:2; }
+.tabs > .tind { position:absolute; z-index:1; left:0; top:0; pointer-events:none; border-radius:.85rem; background:var(--act); }
+.tabs > .tind.go { transition:transform .26s var(--ease), width .26s var(--ease), height .26s var(--ease); }
+.tabs.top > .tind { border-radius:0; background:linear-gradient(var(--act), var(--act)) no-repeat bottom / 100% 3px; }
+body.look-min .tabs.top > .tind { background-size:50% 2px; }
+body.look-glass .tabs.top > .tind { border-radius:1rem; background:color-mix(in srgb,var(--act) 40%,transparent); box-shadow:inset 0 1px 0 rgba(255,255,255,.25); }
+body.look-glass .modal { background:color-mix(in srgb,var(--drawer) 82%,transparent) !important; }
+/* «Задний фон текста»: подложка обратной яркости к цвету надписи вкладки, с оттенком темы */
+body.text-bg .tabs.top x-tx { padding:.1em .4em; border-radius:.45em; background:rgba(0,0,0,.55); background:oklch(from currentColor clamp(.18, (.62 - l) * 100, .95) .03 h / .72); }

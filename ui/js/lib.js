@@ -98,7 +98,7 @@ export function modal(title, body, buttons) {
   const close = () => { L.classList.add("hidden"); L.innerHTML = ""; };
   L.onclick = e => { if (e.target === L) close(); };
   const bt = h("div", { class: "mbtns" });
-  for (const b of buttons) bt.append(h("button", { class: "btn " + (b.cls || ""), onclick: () => { close(); b.fn && b.fn(); } }, b.text));
+  for (const b of buttons) bt.append(h("button", { class: "btn " + (b.cls || ""), title: b.title || "", onclick: () => { close(); b.fn && b.fn(); } }, b.text));
   L.append(h("div", { class: "modal" }, h("h3", null, title), body, bt));
   return close;
 }
@@ -120,9 +120,40 @@ export function seg(opts, val, fn) {
   }
   return box;
 }
+// где стояла подсветка у каждой полосы: после перерисовки она выезжает оттуда, а содержимое въезжает с той же стороны
+const tabAt = new Map();
+function slideTabs(box, cur, from) {
+  const ind = h("i", { class: "tind" });
+  box.append(ind);
+  const place = i => {
+    const b = box.children[i];
+    if (!b) return;
+    ind.style.width = b.offsetWidth + "px"; ind.style.height = b.offsetHeight + "px";
+    ind.style.transform = "translate(" + b.offsetLeft + "px," + b.offsetTop + "px)";
+  };
+  let ready = false;
+  new ResizeObserver(() => {
+    if (ready) { ind.classList.remove("go"); place(cur); return; }
+    if (!box.offsetWidth) return;
+    ready = true;
+    place(from);
+    if (from === cur) return;
+    void ind.offsetWidth; // зафиксировать старое положение до включения перехода
+    ind.classList.add("go"); place(cur);
+  }).observe(box);
+  if (from !== cur) queueMicrotask(() => requestAnimationFrame(() => {
+    const pin = box.closest(".pin");
+    if (pin) pin.classList.remove("fade"); // въезжает только то, что под вкладками
+    for (let el = box.nextElementSibling; el; el = el.nextElementSibling)
+      el.animate([{ opacity: 0, transform: "translateX(" + (cur > from ? 2.5 : -2.5) + "rem)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: "cubic-bezier(.2,.7,.2,1)" });
+  }));
+}
 export function tabs(opts, val, fn) {
   const box = h("div", { class: "tabs" });
-  for (const [v, label] of opts) box.append(h("button", { class: v === val ? "on" : "", onclick: () => fn(v) }, label));
+  const cur = opts.findIndex(o => o[0] === val), key = opts.map(o => o[1]).join("|");
+  for (const [v, label] of opts) box.append(h("button", { class: v === val ? "on" : "", onclick: () => fn(v) }, h("x-tx", null, label)));
+  slideTabs(box, cur, tabAt.has(key) ? tabAt.get(key) : cur);
+  tabAt.set(key, cur);
   return box;
 }
 export function group(title, open, ...rows) {

@@ -1,7 +1,7 @@
 // Главный экран: скин, статистика, ZeroTier, события, подборка Modrinth, версия и «Играть», журнал.
 import { app, $, h, t, api, apiUrl, imgUrl, save, refresh, toast, modal, on, emit, fmtN, fmtDur, debounce, openUrl } from "./lib.js";
 import { openPage, buildMenus } from "./shell.js";
-import { chooseFile } from "./pages/catalog.js";
+import { chooseFile, showDeps } from "./pages/catalog.js";
 import { instTitle, cxOn, hasSel, verTitle, CX } from "./installs.js";
 import { season, fxStart } from "./fx.js";
 import { wrapSeason, wrapAvail, wrapSeen, wrapYear, openWrap } from "./wrapped.js";
@@ -217,6 +217,7 @@ function discOpen(x) {
     h("p", null, x.description)),
     [{ text: t("Закрыть", "Close") },
      { text: t("На сайте", "On the site"), fn: () => openUrl("https://modrinth.com/" + x.type + "/" + x.id) },
+     ...(x.type === "modpack" ? [] : [{ text: "⑂", cls: "depbtn", title: t("Зависимости", "Dependencies"), fn: () => hasSel() ? showDeps(x, x.type, "", () => discOpen(x)) : toast(t("Сначала выберите версию игры", "Pick a game version first")) }]),
      { text: t("Установить", "Install"), cls: "pri", fn: async () => {
        if (!hasSel()) { toast(t("Сначала выберите версию игры", "Pick a game version first")); return; }
        let fileId = "";

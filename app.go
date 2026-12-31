@@ -37,6 +37,7 @@ type Settings struct {
 	Lang        string   `json:"lang"` // ru | en
 	UIScale     int      `json:"uiScale"`
 	Look        string   `json:"look"`     // "" классика | min | glass
+	TextBg      bool     `json:"textBg"`   // «Стекло»: подложка под текст
 	Style       string   `json:"style"`    // new (графит) | old (классика, зелёный)
 	Light       bool     `json:"light"`    // светлая тема
 	MenuType    string   `json:"menuType"` // side (по наведению) | bottom
@@ -88,7 +89,7 @@ func defaultSettings() Settings {
 	return Settings{Lang: "ru", Style: "new", MenuType: "bottom", Aurora: true, Nick: "Player", SkinSrc: "mojang",
 		RamMB: 4096, MemAuto: true, Threads: 8, Isolate: true, Loader: "vanilla", UpdMode: 1, ModAuto: true,
 		WorldBackup: true, Mirrors: true, MirrorAPI: defaultMirrorAPI, ModSource: "modrinth", Corelix: true,
-		Mip: -1, CSel: -1, Builds: []Build{}, CThemes: []CTheme{}, ZtNets: []ZtNet{}, FxOn: true}
+		Mip: -1, CSel: -1, Builds: []Build{}, CThemes: []CTheme{}, ZtNets: []ZtNet{}, FxOn: true, TextBg: true}
 }
 
 type App struct {

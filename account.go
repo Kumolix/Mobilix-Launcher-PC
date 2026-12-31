@@ -161,10 +161,38 @@ func (a *App) elyEnsure(ctx context.Context) bool {
 	return true
 }
 
+// Где брать authlib-injector: сайт проекта, затем зеркало. API GitHub — только запасной путь:
+// без ключа он отвечает 403 после 60 запросов в час с одного адреса.
+var authlibIndexes = []string{
+	"https://authlib-injector.yushi.moe/artifact/latest.json",
+	"https://bmclapi2.bangbang93.com/mirrors/authlib-injector/artifact/latest.json",
+}
+
 // ensureAuthlib скачивает authlib-injector (AGPL-3.0): он подменяет серверы авторизации и скинов на Ely.by.
 func (a *App) ensureAuthlib(ctx context.Context) (string, error) {
 	f := a.path("cache", "authlib-injector.jar")
 	if st, err := os.Stat(f); err == nil && st.Size() > 10000 {
+		return f, nil
+	}
+	var last error
+	for _, index := range authlibIndexes {
+		var rel struct {
+			URL       string `json:"download_url"`
+			Checksums struct {
+				SHA256 string `json:"sha256"`
+			} `json:"checksums"`
+		}
+		if last = getJSON(ctx, index, &rel); last != nil {
+			continue
+		}
+		if last = a.fetchFile(ctx, rel.URL, f, "", 0, nil); last != nil {
+			continue
+		}
+		if want := strings.ToLower(rel.Checksums.SHA256); want != "" && want != fileSHA256(f) {
+			_ = os.Remove(f)
+			last = errors.New(a.tr("контрольная сумма не совпала", "checksum mismatch"))
+			continue
+		}
 		return f, nil
 	}
 	var rel struct {
@@ -174,7 +202,7 @@ func (a *App) ensureAuthlib(ctx context.Context) (string, error) {
 		} `json:"assets"`
 	}
 	if err := getJSON(ctx, "https://api.github.com/repos/yushijinhun/authlib-injector/releases/latest", &rel); err != nil {
-		return "", err
+		return "", errors.Join(last, err)
 	}
 	for _, x := range rel.Assets {
 		if strings.HasSuffix(x.Name, ".jar") {

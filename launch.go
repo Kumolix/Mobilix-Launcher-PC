@@ -53,9 +53,11 @@ func (a *App) launch(ctx context.Context, v *Version, s Settings, e Eff, java st
 		_, _, token, _ = a.playerName(s)
 		jar, err := a.ensureAuthlib(ctx)
 		if err != nil {
-			return err
+			// без агента игра всё равно запустится — не работают только скин и серверы с проверкой Ely.by
+			a.lg.add("[Mobilix] " + a.tr("authlib-injector не скачался, запускаю без него (без скина и входа на серверы Ely.by): ", "Could not download authlib-injector, launching without it (no skin, no Ely.by servers): ") + err.Error())
+		} else {
+			agent = []string{"-javaagent:" + jar + "=https://authserver.ely.by/api/authlib-injector"}
 		}
-		agent = []string{"-javaagent:" + jar + "=https://authserver.ely.by/api/authlib-injector"}
 	}
 
 	cl, mappings := a.corelixPlan(ctx, v, s, e)

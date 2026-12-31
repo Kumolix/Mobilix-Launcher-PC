@@ -67,8 +67,10 @@ func main() {
 			time.Sleep(30 * time.Minute)
 		}
 	}()
-	mrDiskDir = a.path("cache", "mr")
-	go a.catWarmAll()
+	mr.dir = a.path("cache", "mr2") // новый формат; старый кэш мог содержать ответы тестового сервера
+	_ = os.RemoveAll(a.path("cache", "mr"))
+	_ = os.RemoveAll(a.path("cache", "cat"))
+	go a.warmCatalog()
 	go a.discoverRefresh(false) // подборка для главного экрана готовится заранее
 	srv := &http.Server{Handler: a.routes()}
 	go func() { _ = srv.Serve(ln) }()

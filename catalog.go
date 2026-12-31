@@ -3,14 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha1"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -20,141 +17,10 @@ import (
 	"time"
 )
 
-const mcimModrinth = "https://mod.mcimirror.top/modrinth/v2"
-
-const modrinthOfficial = "https://api.modrinth.com/v2"
-
 // cfKey подставляется при сборке: -ldflags "-X main.cfKey=...". В репозитории ключа нет.
 var cfKey = ""
 
 var typeDirs = map[string]string{"mod": "mods", "resourcepack": "resourcepacks", "shader": "shaderpacks", "datapack": "datapacks", "modpack": ""}
-
-func modrinthBases(s Settings) []string {
-	var out []string
-	add := func(u string) {
-		u = strings.TrimRight(strings.TrimSpace(u), "/")
-		if u == "" {
-			return
-		}
-		for _, x := range out {
-			if x == u {
-				return
-			}
-		}
-		out = append(out, u)
-	}
-	// как в мобильном лаунчере: сначала прокси-зеркало, затем официальный API (запрашиваются одновременно)
-	add(s.MirrorAPI)
-	add(defaultMirrorAPI)
-	add(mcimModrinth) // MCIM — публичное зеркало API Modrinth (его используют HMCL и PCL)
-	add(modrinthOfficial)
-	add("https://staging-api.modrinth.com/v2") // официальный тестовый API на других адресах
-	return out
-}
-
-var (
-	mrCacheMu sync.Mutex
-	mrCache   = map[string]mrCached{}
-)
-
-type mrCached struct {
-	at time.Time
-	b  []byte
-}
-
-// mrGet опрашивает зеркало и официальный API одновременно и берёт первый успешный ответ; ответы кэшируются на 5 минут.
-// mrDiskDir — каталог дискового кэша выдачи Modrinth (без поискового запроса): открывается мгновенно, обновляется в фоне.
-var mrDiskDir string
-
-func mrDiskFile(path string) string {
-	sum := sha1.Sum([]byte(path))
-	return filepath.Join(mrDiskDir, hex.EncodeToString(sum[:])+".json")
-}
-
-func mrGet(ctx context.Context, s Settings, path string, v any) error {
-	disk := mrDiskDir != "" && strings.HasPrefix(path, "/search?query=&")
-	if disk {
-		if st, err := os.Stat(mrDiskFile(path)); err == nil {
-			if b, err := os.ReadFile(mrDiskFile(path)); err == nil && json.Valid(b) && json.Unmarshal(b, v) == nil {
-				if time.Since(st.ModTime()) > 10*time.Minute {
-					go func() {
-						var tmp any
-						rc, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-						defer cancel()
-						_ = mrGetNet(rc, s, path, &tmp)
-					}()
-				}
-				return nil
-			}
-		}
-	}
-	err := mrGetNet(ctx, s, path, v)
-	return err
-}
-
-func mrGetNet(ctx context.Context, s Settings, path string, v any) error {
-	bases := modrinthBases(s)
-	mrCacheMu.Lock()
-	if c, ok := mrCache[path]; ok && time.Since(c.at) < 5*time.Minute {
-		mrCacheMu.Unlock()
-		return json.Unmarshal(c.b, v)
-	}
-	mrCacheMu.Unlock()
-	type res struct {
-		base string
-		b    []byte
-		err  error
-	}
-	var errs []string
-	// до трёх кругов: на каждом опрашиваются все адреса сразу, берётся первый корректный ответ
-	for round := 0; round < 3; round++ {
-		if ctx.Err() != nil {
-			break
-		}
-		rctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		ch := make(chan res, len(bases))
-		for _, b := range bases {
-			go func(b string) {
-				resp, err := httpGet(rctx, b+path)
-				if err != nil {
-					ch <- res{b, nil, err}
-					return
-				}
-				defer resp.Body.Close()
-				bb, err := io.ReadAll(resp.Body)
-				if err == nil && !json.Valid(bb) {
-					err = errors.New("ответ не JSON")
-				}
-				ch <- res{b, bb, err}
-			}(b)
-		}
-		errs = errs[:0]
-		for range bases {
-			r := <-ch
-			if r.err == nil {
-				cancel()
-				mrCacheMu.Lock()
-				if len(mrCache) > 200 {
-					mrCache = map[string]mrCached{}
-				}
-				mrCache[path] = mrCached{time.Now(), r.b}
-				if mrDiskDir != "" && strings.HasPrefix(path, "/search?query=&") {
-					_ = os.MkdirAll(mrDiskDir, 0o755)
-					_ = os.WriteFile(mrDiskFile(path), r.b, 0o644)
-				}
-				mrCacheMu.Unlock()
-				return json.Unmarshal(r.b, v)
-			}
-			errs = append(errs, strings.TrimPrefix(strings.TrimPrefix(r.base, "https://"), "http://")+": "+shortErr(r.err))
-		}
-		cancel()
-		time.Sleep(700 * time.Millisecond)
-	}
-	if len(errs) == 0 {
-		errs = []string{"нет ответа"}
-	}
-	return errors.New(strings.Join(errs, "; "))
-}
 
 // shortErr убирает из сетевой ошибки длинный URL запроса.
 func shortErr(err error) string {
@@ -390,118 +256,82 @@ func (a *App) hCfCats(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
-// hCatSearch: выдача без поискового запроса кэшируется на диске (мгновенное открытие каталога), обновляется в фоне;
-// при запуске лаунчера главные страницы каталога прогреваются заранее.
-func (a *App) catCacheFile(q url.Values) string {
-	e := a.catEff(a.settings(), q.Get("build"))
-	v := url.Values{}
-	for k, x := range q {
-		v[k] = x
-	}
-	v.Set("_e", e.MC+"|"+e.Loader)
-	sum := sha1.Sum([]byte(v.Encode()))
-	return a.path("cache", "cat", hex.EncodeToString(sum[:])+".json")
-}
+// ---------- выдача ----------
 
-func (a *App) catRun(raw string) (int, []byte) {
-	rec := httptest.NewRecorder()
-	a.hCatSearchRun(rec, httptest.NewRequest("GET", "/api/catalog/search?"+raw, nil))
-	return rec.Code, rec.Body.Bytes()
-}
-
-func (a *App) catWarm(raw string) {
-	q, _ := url.ParseQuery(raw)
-	code, b := a.catRun(raw)
-	if code == 200 {
-		f := a.catCacheFile(q)
-		_ = os.MkdirAll(filepath.Dir(f), 0o755)
-		_ = os.WriteFile(f, b, 0o644)
+// warmCatalog заранее загружает первые страницы каталога, чтобы он открывался сразу.
+func (a *App) warmCatalog() {
+	s := a.settings()
+	e := a.catEff(s, "")
+	for _, typ := range []string{"mod", "modpack", "resourcepack", "shader"} {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		_, _ = mrSearch(ctx, s, "", mrFacets(typ, e.MC, e.Loader, nil), 0, 20)
+		cancel()
 	}
 }
 
-func (a *App) catWarmAll() {
-	time.Sleep(2 * time.Second)
-	for _, t := range []string{"mod", "modpack", "resourcepack", "shader"} {
-		a.catWarm("src=modrinth&type=" + t + "&q=&filter=1&offset=0")
+// installed — есть ли проект в папке игры (запись в индексе и хотя бы один файл на диске).
+func installedIDs(gdir, src, typ string) map[string]bool {
+	out := map[string]bool{}
+	prefix := idxKey(src, typ, "", "")
+	for k, e := range readIdx(gdir) {
+		if !strings.HasPrefix(k, prefix) || !idxAlive(gdir, e) {
+			continue
+		}
+		id, _, _ := strings.Cut(k[len(prefix):], ":")
+		out[id] = true
+	}
+	return out
+}
+
+func idxAlive(gdir string, e idxEntry) bool {
+	for _, f := range e.Files {
+		if _, err := os.Stat(filepath.Join(gdir, filepath.FromSlash(f))); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// markHits проставляет состояние кнопок (не кэшируется: меняется в любой момент).
+func (a *App) markHits(hits []hit, gdir, src, typ string) {
+	have := installedIDs(gdir, src, typ)
+	for i := range hits {
+		key := jobKey(src, typ, hits[i].ID, "")
+		hits[i].Installed = have[hits[i].ID] || typ == "modpack" && a.packHave(key)
+		catJobs.Lock()
+		hits[i].Installing = catJobs.m[key].state == "busy"
+		catJobs.Unlock()
 	}
 }
 
 func (a *App) hCatSearch(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	if q.Get("q") != "" || q.Get("src") == "curseforge" || q.Get("type") == "installed" {
-		a.hCatSearchRun(w, r)
-		return
-	}
-	f := a.catCacheFile(q)
-	if st, err := os.Stat(f); err == nil {
-		if b, err := os.ReadFile(f); err == nil && json.Valid(b) {
-			if time.Since(st.ModTime()) > 10*time.Minute {
-				go a.catWarm(r.URL.RawQuery)
-			}
-			var res struct {
-				Hits  []hit `json:"hits"`
-				Total int   `json:"total"`
-				CF    bool  `json:"cf"`
-			}
-			if json.Unmarshal(b, &res) == nil {
-				src, typ := q.Get("src"), q.Get("type")
-				if src == "" {
-					src = a.settings().ModSource
-				}
-				idx := readIdx(a.gameDirE(a.settings().effFor(q.Get("build"))))
-				catJobs.Lock()
-				for i := range res.Hits {
-					res.Hits[i].Installing = catJobs.m[jobKey(src, typ, res.Hits[i].ID, "")] == "busy"
-					res.Hits[i].Installed = typ == "modpack" && a.packHave(jobKey(src, typ, res.Hits[i].ID, ""))
-					for k := range idx {
-						if strings.HasPrefix(k, idxKey(src, typ, res.Hits[i].ID, "")) {
-							res.Hits[i].Installed = true
-						}
-					}
-				}
-				catJobs.Unlock()
-				jw(w, res)
-				return
-			}
-		}
-	}
-	code, b := a.catRun(r.URL.RawQuery)
-	if code == 200 {
-		_ = os.MkdirAll(filepath.Dir(f), 0o755)
-		_ = os.WriteFile(f, b, 0o644)
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	_, _ = w.Write(b)
-}
-
-func (a *App) hCatSearchRun(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
 	typ := q.Get("type")
 	if _, ok := typeDirs[typ]; !ok {
 		typ = "mod"
 	}
-	src := q.Get("src")
 	s := a.settings()
+	src := q.Get("src")
 	if src == "" {
 		src = s.ModSource
 	}
 	e := a.catEff(s, q.Get("build"))
 	off, _ := strconv.Atoi(q.Get("offset"))
+	off = max(off, 0)
 	filter := q.Get("filter") == "1" && e.MC != ""
-	idx := readIdx(a.gameDirE(e))
+	query := strings.TrimSpace(q.Get("q"))
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	hits := []hit{}
-	total := 0
+	total, got := 0, 0
 	if src == "curseforge" {
 		v := url.Values{}
 		v.Set("gameId", "432")
 		v.Set("classId", strconv.Itoa(cfClass[typ]))
-		v.Set("searchFilter", q.Get("q"))
+		v.Set("searchFilter", query)
 		v.Set("pageSize", "20")
 		v.Set("index", strconv.Itoa(off))
-		if q.Get("q") == "" {
+		if query == "" {
 			v.Set("sortField", "2") // без запроса — по популярности
 			v.Set("sortOrder", "desc")
 		}
@@ -542,89 +372,33 @@ func (a *App) hCatSearchRun(w http.ResponseWriter, r *http.Request) {
 			}
 			hits = append(hits, h)
 		}
-		total = res.Pagination.Total
+		total, got = res.Pagination.Total, len(res.Data)
 	} else {
-		facets := [][]string{{"project_type:" + typ}}
+		mc := ""
 		if filter {
-			facets = append(facets, []string{"versions:" + e.MC})
-			if typ == "mod" {
-				var cats []string
-				for _, l := range mrLoaders(e.Loader) {
-					cats = append(cats, "categories:"+l)
-				}
-				if len(cats) > 0 {
-					facets = append(facets, cats)
-				}
-			}
+			mc = e.MC
 		}
-		var purp []string
-		for _, c := range strings.Split(q.Get("cats"), ",") {
-			if c = strings.TrimSpace(c); c != "" && !strings.ContainsAny(c, "\":[]") {
-				purp = append(purp, "categories:"+c)
-			}
-		}
-		if len(purp) > 0 {
-			facets = append(facets, purp)
-		}
-		fb, _ := json.Marshal(facets)
-		var res struct {
-			Hits []struct {
-				ProjectID   string `json:"project_id"`
-				Title       string `json:"title"`
-				Description string `json:"description"`
-				IconURL     string `json:"icon_url"`
-				Author      string `json:"author"`
-				Downloads   int    `json:"downloads"`
-			} `json:"hits"`
-			Total int `json:"total_hits"`
-		}
-		index := "relevance"
-		if q.Get("q") == "" {
-			index = "downloads"
-		}
-		p := fmt.Sprintf("/search?query=%s&facets=%s&limit=20&offset=%d&index=%s", url.QueryEscape(q.Get("q")), url.QueryEscape(string(fb)), off, index)
-		if err := mrGet(ctx, s, p, &res); err != nil {
-			jerr(w, 502, a.tr("Каталог недоступен: ", "Catalog unavailable: ")+err.Error())
+		page, err := mrSearch(ctx, s, query, mrFacets(typ, mc, e.Loader, strings.Split(q.Get("cats"), ",")), off, 20)
+		if err != nil {
+			jerr(w, 502, a.tr("Modrinth недоступен: ", "Modrinth unavailable: ")+err.Error())
 			return
 		}
-		for _, d := range res.Hits {
-			if d.Downloads <= 0 && q.Get("q") == "" { // в топе по скачиваниям нулей быть не должно — это сбой зеркала
-				continue
-			}
-			hits = append(hits, hit{d.ProjectID, d.Title, d.Description, d.IconURL, d.Author, d.Downloads, false, false})
+		for _, d := range page.Hits {
+			hits = append(hits, hit{ID: d.ProjectID, Title: d.Title, Description: d.Description, Icon: d.IconURL, Author: d.Author, Downloads: d.Downloads})
 		}
-		total = res.Total
+		total, got = page.Total, len(page.Hits)
 	}
-	catJobs.Lock()
-	for i := range hits {
-		if catJobs.m[jobKey(src, typ, hits[i].ID, "")] == "busy" {
-			hits[i].Installing = true
-		}
-	}
-	catJobs.Unlock()
-	if typ == "modpack" {
-		for i := range hits {
-			if a.packHave(jobKey(src, typ, hits[i].ID, "")) {
-				hits[i].Installed = true
-			}
-		}
-	}
-	for i := range hits {
-		for k := range idx {
-			if strings.HasPrefix(k, idxKey(src, typ, hits[i].ID, "")) {
-				hits[i].Installed = true
-			}
-		}
-	}
-	jw(w, map[string]any{"hits": hits, "total": total, "cf": cfKey != ""})
+	a.markHits(hits, a.gameDirE(e), src, typ)
+	jw(w, map[string]any{"hits": hits, "total": total, "next": off + got, "cf": cfKey != ""})
 }
 
 // ---------- установка ----------
 
 type fileRef struct{ url, name, sha1 string }
 
-// pickFile выбирает файл проекта под версию и загрузчик, а также его обязательные зависимости.
+// pickFile выбирает файл проекта под версию и загрузчик и список обязательных зависимостей.
 func (a *App) pickFile(ctx context.Context, s Settings, e Eff, src, id, typ string) (fileRef, []string, error) {
+	noFile := errors.New(a.tr("Нет файла для версии ", "No file for version ") + e.MC)
 	if src == "curseforge" {
 		v := url.Values{}
 		v.Set("pageSize", "1")
@@ -637,156 +411,262 @@ func (a *App) pickFile(ctx context.Context, s Settings, e Eff, src, id, typ stri
 		var res struct {
 			Data []cfFile `json:"data"`
 		}
-		if err := cfDo(ctx, "GET", "/mods/"+id+"/files?"+v.Encode(), nil, &res); err != nil {
+		if err := cfDo(ctx, "GET", "/mods/"+url.PathEscape(id)+"/files?"+v.Encode(), nil, &res); err != nil {
 			return fileRef{}, nil, err
 		}
 		if len(res.Data) == 0 {
-			return fileRef{}, nil, errors.New(a.tr("Нет файла для версии ", "No file for version ") + e.MC)
+			return fileRef{}, nil, noFile
 		}
 		f := res.Data[0]
-		var deps []string
-		for _, d := range f.Dependencies {
-			if d.Rel == 3 {
-				deps = append(deps, strconv.Itoa(d.ModID))
-			}
-		}
-		return fileRef{f.url(), f.FileName, f.sha1()}, deps, nil
+		return fileRef{f.url(), f.FileName, f.sha1()}, cfDeps(f), nil
 	}
-	q := url.Values{}
-	if typ != "modpack" {
-		b, _ := json.Marshal([]string{e.MC})
-		q.Set("game_versions", string(b))
+	mc := e.MC
+	if typ == "modpack" {
+		mc = ""
+		noFile = errors.New(a.tr("У сборки нет файлов", "The modpack has no files"))
 	}
-	if ls := mrLoaders(e.Loader); len(ls) > 0 && typ == "mod" {
-		b, _ := json.Marshal(ls)
-		q.Set("loaders", string(b))
+	loaders := mrVersionLoaders(typ, e.Loader)
+	if typ == "mod" && len(loaders) == 0 {
+		return fileRef{}, nil, errors.New(a.tr("Для модов нужен Fabric, Forge, NeoForge или Quilt", "Mods need Fabric, Forge, NeoForge or Quilt"))
 	}
-	var vers []mrVersion
-	if err := mrGet(ctx, s, "/project/"+url.PathEscape(id)+"/version?"+q.Encode(), &vers); err != nil {
+	vers, err := mrVersions(ctx, s, id, mc, loaders)
+	if err != nil {
 		return fileRef{}, nil, err
 	}
-	if len(vers) == 0 {
-		return fileRef{}, nil, errors.New(a.tr("Нет файла для версии ", "No file for version ") + e.MC)
-	}
-	// при нескольких загрузчиках (Quilt: quilt+fabric) берём файл под первый подходящий
-	v := vers[0]
-	if ls := mrLoaders(e.Loader); len(ls) > 1 {
-		for _, l := range ls {
-			found := false
-			for _, x := range vers {
-				for _, vl := range x.Loaders {
-					if vl == l {
-						v, found = x, true
-						break
-					}
-				}
-				if found {
-					break
-				}
-			}
-			if found {
-				break
-			}
+	// ресурспаки и шейдеры часто не отмечены новой версией игры, но работают с ней
+	if len(vers) == 0 && (typ == "resourcepack" || typ == "shader") {
+		if vers, err = mrVersions(ctx, s, id, "", loaders); err != nil {
+			return fileRef{}, nil, err
 		}
 	}
-	if len(v.Files) == 0 {
-		return fileRef{}, nil, errors.New("no files")
+	v, ok := mrBest(vers, loaders)
+	if !ok {
+		return fileRef{}, nil, noFile
 	}
-	f := v.Files[0]
-	for _, x := range v.Files {
-		if x.Primary {
-			f = x
+	return mrRef(ctx, s, v)
+}
+
+func cfDeps(f cfFile) []string {
+	var deps []string
+	for _, d := range f.Dependencies {
+		if d.Rel == 3 {
+			deps = append(deps, strconv.Itoa(d.ModID))
 		}
+	}
+	return deps
+}
+
+func mrRef(ctx context.Context, s Settings, v mrVersion) (fileRef, []string, error) {
+	f, ok := v.file()
+	if !ok {
+		return fileRef{}, nil, errors.New("Modrinth: no files")
 	}
 	var deps []string
 	for _, d := range v.Dependencies {
-		if d.Type == "required" && d.ProjectID != "" {
-			deps = append(deps, d.ProjectID)
+		if d.Type != "required" {
+			continue
+		}
+		id := d.ProjectID
+		if id == "" && d.VersionID != "" { // указана только версия зависимости
+			var dv mrVersion
+			if err := mr.get(ctx, s, "/version/"+url.PathEscape(d.VersionID), &dv); err == nil {
+				id = dv.ProjectID
+			}
+		}
+		if id != "" {
+			if d.VersionID != "" {
+				id += "@" + d.VersionID // автор указал версию зависимости
+			}
+			deps = append(deps, id)
 		}
 	}
 	return fileRef{f.URL, f.Filename, f.Hashes.SHA1}, deps, nil
 }
 
-type mrVersion struct {
-	ID         string   `json:"id"`
-	VersionNum string   `json:"version_number"`
-	Loaders    []string `json:"loaders"`
-	Files      []struct {
-		URL      string `json:"url"`
-		Filename string `json:"filename"`
-		Primary  bool   `json:"primary"`
-		Size     int64  `json:"size"`
-		Hashes   struct {
-			SHA1 string `json:"sha1"`
-		} `json:"hashes"`
-	} `json:"files"`
-	Dependencies []struct {
-		ProjectID string `json:"project_id"`
-		Type      string `json:"dependency_type"`
-	} `json:"dependencies"`
-}
+// установки в одну папку игры идут по очереди: общие зависимости не качаются дважды одновременно
+var installLocks sync.Map
 
-func (a *App) installProject(ctx context.Context, s Settings, e Eff, src, id, typ, world string, depth int, done map[string]bool) ([]string, error) {
-	if done[id] {
-		return nil, nil
-	}
-	done[id] = true
-	var f fileRef
-	var deps []string
-	var err error
-	if fid, _ := ctx.Value(fileIDKey{}).(string); fid != "" && depth == 0 {
-		f, deps, err = a.pickExact(ctx, s, src, id, fid)
-	} else {
-		f, deps, err = a.pickFile(ctx, s, e, src, id, typ)
-	}
-	if err != nil {
-		return nil, err
-	}
+// installProject ставит проект и обязательные зависимости. Старый файл того же проекта удаляется после загрузки нового.
+// warn — зависимости, которые поставить не удалось.
+func (a *App) installProject(ctx context.Context, s Settings, e Eff, src, id, typ, world, fileID string) (files, warn []string, err error) {
 	gdir := a.gameDirE(e)
+	lk, _ := installLocks.LoadOrStore(gdir, &sync.Mutex{})
+	lk.(*sync.Mutex).Lock()
+	defer lk.(*sync.Mutex).Unlock()
+
 	rel := typeDirs[typ]
 	if typ == "datapack" {
-		if world == "" || world != filepath.Base(world) {
-			return nil, errors.New(a.tr("Выберите мир для датапака", "Pick a world for the datapack"))
+		if world == "" || world != filepath.Base(world) || world == ".." {
+			return nil, nil, errors.New(a.tr("Выберите мир для датапака", "Pick a world for the datapack"))
 		}
 		rel = "saves/" + world + "/datapacks"
 	}
-	name := filepath.Base(f.name)
-	if err := a.fetchFile(ctx, f.url, filepath.Join(gdir, filepath.FromSlash(rel), name), f.sha1, 0, nil); err != nil {
-		return nil, err
-	}
-	files := []string{rel + "/" + name}
-	a.idxUpdate(gdir, func(m map[string]idxEntry) {
+	seen := map[string]bool{}
+	var one func(id, typ, fileID string, depth int) error
+	one = func(id, typ, fileID string, depth int) error {
+		seen[id] = true
+		var f fileRef
+		var deps []string
+		var err error
+		if fileID != "" {
+			f, deps, err = a.pickExact(ctx, s, src, id, fileID)
+		} else {
+			f, deps, err = a.pickFile(ctx, s, e, src, id, typ)
+		}
+		if err != nil {
+			return err
+		}
+		name := filepath.Base(f.name)
+		if name == "." || name == ".." || name == string(filepath.Separator) {
+			return errors.New("bad file name")
+		}
+		dest := filepath.Join(gdir, filepath.FromSlash(rel), name)
+		_, statErr := os.Stat(dest)
+		if err := a.fetchFile(ctx, f.url, dest, f.sha1, 0, nil); err != nil {
+			return err
+		}
+		path := rel + "/" + name
 		k := idxKey(src, typ, id, world)
-		old := m[k]
-		m[k] = idxEntry{Name: name, Type: typ, World: world, Files: append(files, old.Files...)}
-	})
-	out := []string{name}
-	if depth < 1 && typ == "mod" {
-		for _, d := range deps {
-			if got, err := a.installProject(ctx, s, e, src, d, "mod", "", depth+1, done); err == nil {
-				out = append(out, got...)
+		if typ == "mod" {
+			if err := a.replaceMod(gdir, k, name, statErr != nil); err != nil {
+				return err
+			}
+		}
+		a.idxUpdate(gdir, func(m map[string]idxEntry) {
+			for _, old := range m[k].Files {
+				if typ != "mod" && old != path && strings.HasPrefix(old, rel+"/") && !strings.Contains(old, "..") {
+					_ = os.Remove(filepath.Join(gdir, filepath.FromSlash(old)))
+				}
+			}
+			m[k] = idxEntry{Name: name, Type: typ, World: world, Files: []string{path}}
+		})
+		files = append(files, name)
+		if typ != "mod" || depth >= 4 {
+			return nil
+		}
+		for _, dep := range deps {
+			d, pin, _ := strings.Cut(dep, "@")
+			if seen[d] {
+				continue
+			}
+			have := installedIDs(gdir, src, "mod")[d]
+			if pin != "" && !a.pinUsable(ctx, s, e, pin) {
+				pin = ""
+			}
+			if have && (pin == "" || a.hasExactly(ctx, s, gdir, src, d, pin)) {
+				continue
+			}
+			if err := one(d, "mod", pin, depth+1); err != nil {
+				warn = append(warn, d+": "+err.Error())
+			}
+		}
+		return nil
+	}
+	err = one(id, typ, fileID, 0)
+	return files, warn, err
+}
+
+// replaceMod проверяет новый jar перед заменой старых: если старую версию требует другой мод, остаётся она.
+// Заодно убирает поставленные вручную копии того же мода — два jar с одним id не дают игре запуститься.
+func (a *App) replaceMod(gdir, key, name string, isNew bool) error {
+	mods := filepath.Join(gdir, "mods")
+	jars := modJars(mods)
+	meta, ok := jars[name]
+	old := map[string]bool{}
+	for _, f := range readIdx(gdir)[key].Files {
+		if n, found := strings.CutPrefix(f, "mods/"); found && n != name && n == filepath.Base(n) {
+			old[n] = true
+		}
+	}
+	if ok {
+		for n, m := range jars {
+			if n != name && m.ID == meta.ID {
+				old[n] = true
+			}
+		}
+		skip := map[string]bool{name: true}
+		for n := range old {
+			skip[n] = true
+		}
+		for n := range old {
+			m, have := jars[n]
+			if !have {
+				continue
+			}
+			if by := neededBy(jars, meta.ID, m.Version, meta.Version, skip); len(by) > 0 {
+				if isNew {
+					_ = os.Remove(filepath.Join(mods, name))
+				}
+				return errors.New(a.tr("Оставлена старая версия "+m.Version+": её требует ", "Kept old version "+m.Version+": required by ") + strings.Join(by, ", "))
 			}
 		}
 	}
-	return out, nil
+	for n := range old {
+		_ = os.Remove(filepath.Join(mods, n))
+	}
+	return nil
+}
+
+func (a *App) pinUsable(ctx context.Context, s Settings, e Eff, pin string) bool {
+	var v mrVersion
+	return mr.get(ctx, s, "/version/"+url.PathEscape(pin), &v) == nil && pinFits(v, e.MC, mrLoaders(e.Loader))
+}
+
+// hasExactly — стоит ли уже именно эта версия зависимости.
+func (a *App) hasExactly(ctx context.Context, s Settings, gdir, src, id, pin string) bool {
+	var v mrVersion
+	if src != "modrinth" || mr.get(ctx, s, "/version/"+url.PathEscape(pin), &v) != nil {
+		return true
+	}
+	f, ok := v.file()
+	for _, p := range projectFiles(gdir, id, "", "mod") {
+		if ok && fileOK(p, 0, f.Hashes.SHA1) {
+			return true
+		}
+	}
+	return false
 }
 
 // фоновые установки из каталога: не привязаны к запросу и не отменяются при смене вкладки
+type catJob struct {
+	state string // busy | done | warn:… | error:…
+	at    time.Time
+}
+
 var catJobs = struct {
 	sync.Mutex
-	m map[string]string
-}{m: map[string]string{}}
+	m map[string]catJob
+}{m: map[string]catJob{}}
 
 func jobKey(src, typ, id, world string) string { return idxKey(src, typ, id, world) }
 
+// jobStart занимает задачу; false — такая уже идёт.
+func jobStart(key string) bool {
+	catJobs.Lock()
+	defer catJobs.Unlock()
+	if catJobs.m[key].state == "busy" {
+		return false
+	}
+	catJobs.m[key] = catJob{"busy", time.Now()}
+	return true
+}
+
+func jobEnd(key, state string) {
+	catJobs.Lock()
+	catJobs.m[key] = catJob{state, time.Now()}
+	catJobs.Unlock()
+}
+
+// hCatActive: готовые задачи живут минуту, чтобы их увидели все, кто следит.
 func (a *App) hCatActive(w http.ResponseWriter, r *http.Request) {
 	catJobs.Lock()
 	out := map[string]string{}
 	for k, v := range catJobs.m {
-		out[k] = v
-		if v != "busy" {
-			delete(catJobs.m, k) // готовое и ошибки отдаются один раз
+		if v.state != "busy" && time.Since(v.at) > time.Minute {
+			delete(catJobs.m, k)
+			continue
 		}
+		out[k] = v.state
 	}
 	catJobs.Unlock()
 	jw(w, out)
@@ -807,35 +687,27 @@ func (a *App) hCatInstall(w http.ResponseWriter, r *http.Request) {
 	}
 	if b.Type == "modpack" {
 		key := jobKey(b.Src, b.Type, b.ID, "")
-		catJobs.Lock()
-		if catJobs.m[key] == "busy" {
-			catJobs.Unlock()
+		if !jobStart(key) {
 			jw(w, map[string]any{"queued": true})
 			return
 		}
-		catJobs.m[key] = "busy"
-		catJobs.Unlock()
 		a.enqueue(key, "pack", func(ctx context.Context) error {
 			before := map[string]bool{}
 			for _, x := range a.settings().Builds {
 				before[x.ID] = true
 			}
 			err := a.installModpack(ctx, b.Src, b.ID, b.Name, b.Icon)
-			if err == nil {
-				for _, x := range a.settings().Builds {
-					if !before[x.ID] {
-						a.packMark(key, x.ID)
-					}
+			if err != nil {
+				jobEnd(key, "error:"+err.Error())
+				return err
+			}
+			for _, x := range a.settings().Builds {
+				if !before[x.ID] {
+					a.packMark(key, x.ID)
 				}
 			}
-			catJobs.Lock()
-			if err != nil {
-				catJobs.m[key] = "error:" + err.Error()
-			} else {
-				catJobs.m[key] = "done"
-			}
-			catJobs.Unlock()
-			return err
+			jobEnd(key, "done")
+			return nil
 		})
 		jw(w, map[string]any{"queued": true, "pack": true})
 		return
@@ -846,30 +718,26 @@ func (a *App) hCatInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := jobKey(b.Src, b.Type, b.ID, b.World)
-	catJobs.Lock()
-	if catJobs.m[key] == "busy" {
-		catJobs.Unlock()
+	if !jobStart(key) {
 		jw(w, map[string]any{"queued": true})
 		return
 	}
-	catJobs.m[key] = "busy"
-	catJobs.Unlock()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 		defer cancel()
-		if b.FileID != "" {
-			ctx = context.WithValue(ctx, fileIDKey{}, b.FileID)
-		}
-		files, err := a.installProject(ctx, s, e, b.Src, b.ID, b.Type, b.World, 0, map[string]bool{})
-		catJobs.Lock()
-		if err != nil {
-			catJobs.m[key] = "error:" + err.Error()
+		files, warn, err := a.installProject(ctx, s, e, b.Src, b.ID, b.Type, b.World, b.FileID)
+		switch {
+		case err != nil:
+			jobEnd(key, "error:"+err.Error())
 			a.lg.add("[Mobilix] " + a.tr("Каталог: ", "Catalog: ") + err.Error())
-		} else {
-			catJobs.m[key] = "done"
+		case len(warn) > 0:
+			msg := a.tr("Установлено, но без части зависимостей: ", "Installed, but some dependencies are missing: ") + strings.Join(warn, "; ")
+			jobEnd(key, "warn:"+msg)
+			a.lg.add("[Mobilix] " + msg)
+		default:
+			jobEnd(key, "done")
 			a.lg.add("[Mobilix] " + a.tr("Установлено: ", "Installed: ") + strings.Join(files, ", "))
 		}
-		catJobs.Unlock()
 	}()
 	jw(w, map[string]any{"queued": true})
 }
@@ -951,41 +819,20 @@ func (a *App) pickExact(ctx context.Context, s Settings, src, id, fid string) (f
 		var res struct {
 			Data cfFile `json:"data"`
 		}
-		if err := cfDo(ctx, "GET", "/mods/"+id+"/files/"+url.PathEscape(fid), nil, &res); err != nil {
+		if err := cfDo(ctx, "GET", "/mods/"+url.PathEscape(id)+"/files/"+url.PathEscape(fid), nil, &res); err != nil {
 			return fileRef{}, nil, err
 		}
 		f := res.Data
-		var deps []string
-		for _, d := range f.Dependencies {
-			if d.Rel == 3 {
-				deps = append(deps, strconv.Itoa(d.ModID))
-			}
-		}
-		return fileRef{f.url(), f.FileName, f.sha1()}, deps, nil
+		return fileRef{f.url(), f.FileName, f.sha1()}, cfDeps(f), nil
 	}
 	var v mrVersion
-	if err := mrGet(ctx, s, "/version/"+url.PathEscape(fid), &v); err != nil {
+	if err := mr.get(ctx, s, "/version/"+url.PathEscape(fid), &v); err != nil {
 		return fileRef{}, nil, err
 	}
-	if len(v.Files) == 0 {
-		return fileRef{}, nil, errors.New("no files")
-	}
-	f := v.Files[0]
-	for _, x := range v.Files {
-		if x.Primary {
-			f = x
-		}
-	}
-	var deps []string
-	for _, d := range v.Dependencies {
-		if d.Type == "required" && d.ProjectID != "" {
-			deps = append(deps, d.ProjectID)
-		}
-	}
-	return fileRef{f.URL, f.Filename, f.Hashes.SHA1}, deps, nil
+	return mrRef(ctx, s, v)
 }
 
-// hCatFiles: список файлов проекта для ручного выбора (как в мобильном лаунчере).
+// hCatFiles: список файлов проекта для ручного выбора.
 func (a *App) hCatFiles(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	typ := q.Get("type")
@@ -998,7 +845,7 @@ func (a *App) hCatFiles(w http.ResponseWriter, r *http.Request) {
 		src = s.ModSource
 	}
 	e := a.catEff(s, q.Get("build"))
-	strict := q.Get("strict") == "1" && e.MC != ""
+	strict := q.Get("strict") == "1" && e.MC != "" && typ != "modpack"
 	id := q.Get("id")
 	if id == "" {
 		jerr(w, 400, "bad request")
@@ -1010,6 +857,7 @@ func (a *App) hCatFiles(w http.ResponseWriter, r *http.Request) {
 		ID      string   `json:"id"`
 		Name    string   `json:"name"`
 		Ver     string   `json:"ver"`
+		Kind    string   `json:"kind"`
 		MC      []string `json:"mc"`
 		Loaders []string `json:"loaders"`
 	}
@@ -1030,7 +878,7 @@ func (a *App) hCatFiles(w http.ResponseWriter, r *http.Request) {
 				GameVers    []string `json:"gameVersions"`
 			} `json:"data"`
 		}
-		if err := cfDo(ctx, "GET", "/mods/"+id+"/files?"+v.Encode(), nil, &res); err != nil {
+		if err := cfDo(ctx, "GET", "/mods/"+url.PathEscape(id)+"/files?"+v.Encode(), nil, &res); err != nil {
 			jerr(w, 502, err.Error())
 			return
 		}
@@ -1046,34 +894,34 @@ func (a *App) hCatFiles(w http.ResponseWriter, r *http.Request) {
 			out = append(out, it)
 		}
 	} else {
-		qq := url.Values{}
+		mc := ""
+		var loaders []string
+		if typ == "datapack" {
+			loaders = []string{"datapack"}
+		}
 		if strict {
-			b, _ := json.Marshal([]string{e.MC})
-			qq.Set("game_versions", string(b))
-			if ls := mrLoaders(e.Loader); len(ls) > 0 && typ == "mod" {
-				b, _ := json.Marshal(ls)
-				qq.Set("loaders", string(b))
-			}
+			mc, loaders = e.MC, mrVersionLoaders(typ, e.Loader)
 		}
-		var vers []struct {
-			mrVersion
-			Name     string   `json:"name"`
-			GameVers []string `json:"game_versions"`
+		vers, err := mrVersions(ctx, s, id, mc, loaders)
+		if err == nil && len(vers) == 0 && strict && (typ == "resourcepack" || typ == "shader") {
+			vers, err = mrVersions(ctx, s, id, "", loaders)
 		}
-		if err := mrGet(ctx, s, "/project/"+url.PathEscape(id)+"/version?"+qq.Encode(), &vers); err != nil {
-			jerr(w, 502, err.Error())
+		if err != nil {
+			jerr(w, 502, a.tr("Modrinth недоступен: ", "Modrinth unavailable: ")+err.Error())
 			return
 		}
 		for _, d := range vers {
-			fn := ""
-			if len(d.Files) > 0 {
-				fn = d.Files[0].Filename
+			if f, ok := d.file(); ok {
+				mcs := append([]string(nil), d.GameVersions...)
+				for i, j := 0, len(mcs)-1; i < j; i, j = i+1, j-1 { // новые версии игры первыми
+					mcs[i], mcs[j] = mcs[j], mcs[i]
+				}
+				out = append(out, item{d.ID, f.Filename, d.VersionNum, d.Kind, mcs, d.Loaders})
 			}
-			out = append(out, item{d.ID, fn, d.VersionNum, d.GameVers, d.Loaders})
 		}
 	}
-	if len(out) > 60 {
-		out = out[:60]
+	if len(out) > 100 {
+		out = out[:100]
 	}
 	jw(w, map[string]any{"files": out})
 }

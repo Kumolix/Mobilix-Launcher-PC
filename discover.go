@@ -1,17 +1,11 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha1"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
-	"fmt"
-	"io"
 	"math/rand"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,41 +43,26 @@ func (a *App) discoverFetch(ctx context.Context, s Settings, loader string) ([]d
 		wg.Add(1)
 		go func(i int, typ string) {
 			defer wg.Done()
-			facets := [][]string{{"project_type:" + typ}}
-			if typ == "mod" {
-				if ml := mrLoaders(loader); len(ml) > 0 {
-					var f []string
-					for _, l := range ml {
-						f = append(f, "categories:"+l)
-					}
-					facets = append(facets, f)
+			facets := mrFacets(typ, "", "", nil)
+			if ml := mrLoaders(loader); typ == "mod" && len(ml) > 0 {
+				var or []string
+				for _, l := range ml {
+					or = append(or, "categories:"+l)
 				}
+				facets = append(facets, or)
 			}
-			fb, _ := json.Marshal(facets)
-			var res struct {
-				Hits []struct {
-					ProjectID   string   `json:"project_id"`
-					Title       string   `json:"title"`
-					Description string   `json:"description"`
-					IconURL     string   `json:"icon_url"`
-					Author      string   `json:"author"`
-					Downloads   int      `json:"downloads"`
-					Categories  []string `json:"categories"`
-				} `json:"hits"`
-			}
-			// небольшое смещение: глубокие страницы Modrinth отвечают медленно
-			off := 20 + rand.Intn(160)
-			p := fmt.Sprintf("/search?query=&facets=%s&limit=30&offset=%d&index=downloads", url.QueryEscape(string(fb)), off)
-			cctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+			off := 20 + rand.Intn(160) // середина рейтинга
+			cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 			defer cancel()
-			if err := mrGet(cctx, s, p, &res); err != nil {
+			res, err := mrSearch(cctx, s, "", facets, off, 30)
+			if err != nil {
 				errs[i] = err
 				return
 			}
 			var list []discItem
 		hits:
 			for _, d := range res.Hits {
-				if d.IconURL == "" || d.Downloads <= 0 { // зеркала иногда отдают проекты без счётчика
+				if d.IconURL == "" {
 					continue
 				}
 				for _, c := range d.Categories {
@@ -158,7 +137,7 @@ func (a *App) discoverRefresh(force bool) {
 	file := a.path("cache", "discover.json")
 	_ = os.MkdirAll(filepath.Dir(file), 0o755)
 	b, _ := json.Marshal(discCache{At: time.Now().Unix(), Loader: loader, Items: items})
-	_ = os.WriteFile(file, b, 0o644)
+	_ = writeFileAtomic(file, b, 0o644)
 }
 
 // hDiscover отдаёт кэш сразу (даже устаревший), а обновление идёт в фоне — главный экран не ждёт сеть.
@@ -194,60 +173,6 @@ func discPick(items []discItem, n int) []discItem {
 		}
 	}
 	return out
-}
-
-// hImg отдаёт иконки Modrinth через лаунчер: быстрое зеркало и официальный CDN опрашиваются вместе, ответ кэшируется на диске.
-func (a *App) hImg(w http.ResponseWriter, r *http.Request) {
-	u := r.URL.Query().Get("u")
-	if !strings.HasPrefix(u, "https://cdn.modrinth.com/") {
-		jerr(w, 400, "bad url")
-		return
-	}
-	sum := sha1.Sum([]byte(u))
-	f := a.path("cache", "img", hex.EncodeToString(sum[:])+".bin")
-	b, err := os.ReadFile(f)
-	if err != nil {
-		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
-		defer cancel()
-		urls := urlsWithMirrors(u)
-		type res struct {
-			b   []byte
-			err error
-		}
-		ch := make(chan res, len(urls))
-		for _, x := range urls {
-			go func(x string) {
-				resp, err := httpGet(ctx, x)
-				if err != nil {
-					ch <- res{nil, err}
-					return
-				}
-				defer resp.Body.Close()
-				bb, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-				ch <- res{bb, err}
-			}(x)
-		}
-		for range urls {
-			x := <-ch
-			if x.err == nil && len(x.b) > 16 {
-				b = x.b
-				break
-			}
-		}
-		if len(b) == 0 {
-			jerr(w, 502, "no image")
-			return
-		}
-		_ = os.MkdirAll(filepath.Dir(f), 0o755)
-		_ = os.WriteFile(f, b, 0o644)
-	}
-	ct := http.DetectContentType(b)
-	if bytes.Contains(b[:min(len(b), 256)], []byte("<svg")) {
-		ct = "image/svg+xml"
-	}
-	w.Header().Set("Content-Type", ct)
-	w.Header().Set("Cache-Control", "max-age=604800")
-	_, _ = w.Write(b)
 }
 
 // hSavePNG сохраняет картинку итогов (data-URL) в «Изображения» (или «Загрузки») и открывает папку.

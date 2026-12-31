@@ -41,6 +41,7 @@ export function applyTheme() {
   b.toggle("no-aurora", !s.aurora && s.look !== "glass");
   b.toggle("look-min", s.look === "min");
   b.toggle("look-glass", s.look === "glass");
+  b.toggle("text-bg", s.look === "glass" && s.textBg !== false);
   const tint = cu ? p.accent : null;
   if (window.ICON_TINT !== tint) { window.ICON_TINT = tint; emit("tint"); }
 }

@@ -131,6 +131,7 @@ func (a *App) routes() http.Handler {
 	a.api(mux, "/api/version/delete", a.hVersionDelete)
 	a.api(mux, "/api/build/fromcurrent", a.hBuildFromCurrent)
 	a.api(mux, "/api/catalog/files", a.hCatFiles)
+	a.api(mux, "/api/catalog/deps", a.hCatDeps)
 	a.api(mux, "/api/build/export", a.hBuildExport)
 	a.api(mux, "/api/import", a.hImport)
 	a.api(mux, "/api/worlds", a.hWorlds)
